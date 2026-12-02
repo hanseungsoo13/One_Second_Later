@@ -10,15 +10,19 @@ from PIL import Image
 
 from integration.location import location_scores
 from integration.motion_inputs import _motion_sample
+from integration.trajectory import horizon_probability
 from integration.temporal import next_frame_indices
-from integration.variants import resolve_cucps_variant
+from integration.variants import resolve_cucps_variant, resolve_trajectory_variant
 
 
 def _cache_metadata(cfg, paths, dataset, variant='temporal'):
     specification = resolve_cucps_variant(variant)
     if specification is None:
         raise ValueError('baseline does not use a temporal-prior cache')
-    checkpoint_key = 'pose_checkpoint' if specification.pose_fusion else 'checkpoint'
+    trajectory_variant = resolve_trajectory_variant(variant)
+    trajectory_task = trajectory_variant.task if trajectory_variant else None
+    checkpoint_key = (trajectory_variant.checkpoint_key if trajectory_variant else
+                      'pose_checkpoint' if specification.pose_fusion else 'checkpoint')
     checkpoint = paths[('motion', checkpoint_key)]
     stat = checkpoint.stat()
     motion_cfg = cfg['motion']
@@ -27,8 +31,10 @@ def _cache_metadata(cfg, paths, dataset, variant='temporal'):
         for record in dataset.record
     )
     metadata = {
-        'version': 2,
+        'version': 4,
         'model_variant': specification.name,
+        'experiment_variant': variant,
+        'trajectory_task': trajectory_task,
         'prw_root': str(paths[('prw', 'root')]),
         'train_record_count': len(dataset.get_data_info()[0]),
         'train_layout_sha256': hashlib.sha256(layout.encode()).hexdigest(),
@@ -45,10 +51,17 @@ def _cache_metadata(cfg, paths, dataset, variant='temporal'):
     if variant == 'graph':
         metadata['graph_cache'] = {'max_frame_gap': cfg['temporal_graph']['max_frame_gap'],
                                    'min_heatmap_peak': cfg['temporal_graph']['min_heatmap_peak']}
+    elif cfg.get('temporal_prior', {}).get('max_frame_gap') is not None:
+        metadata['temporal_prior_filter'] = {
+            'max_frame_gap': int(cfg['temporal_prior']['max_frame_gap']),
+            'min_heatmap_peak': float(cfg['temporal_prior'].get('min_heatmap_peak', 0.0)),
+        }
     if specification.semantic:
         metadata['semantic'] = motion_cfg['semantic']
     if specification.pose_fusion:
         metadata['pose'] = motion_cfg.get('pose', {})
+    if trajectory_task:
+        metadata['horizon_policy'] = cfg['temporal_prior'].get('horizon_policy', {})
     return metadata
 
 
@@ -90,6 +103,12 @@ def prepare_temporal_prior(cfg, dataset, device, paths, variant='temporal', *,
         min(frame_gaps), float(np.median(frame_gaps)), float(np.percentile(frame_gaps, 90)), max(frame_gaps),
         flush=True,
     )
+    max_gap = (int(cfg['temporal_graph']['max_frame_gap']) if variant == 'graph'
+               else cfg.get('temporal_prior', {}).get('max_frame_gap'))
+    if max_gap is not None:
+        eligible = sum(gap <= max_gap for gap in frame_gaps)
+        print(f'PRW temporal pairs retained with frame gap <= {max_gap}: {eligible}/{len(frame_gaps)}',
+              flush=True)
     num_instances = len(dataset.get_data_info()[0])
     prior_rows = [(np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float32)) for _ in range(num_instances)]
     cpu_rng = torch.get_rng_state()
@@ -114,21 +133,33 @@ def prepare_temporal_prior(cfg, dataset, device, paths, variant='temporal', *,
     random.setstate(python_rng)
     np.random.set_state(numpy_rng)
     motion_cfg = cfg['motion']
+    trajectory_variant = resolve_trajectory_variant(variant)
+    trajectory_task = trajectory_variant.task if trajectory_variant else None
+    horizon_policy = cfg.get('temporal_prior', {}).get('horizon_policy', {})
     output_size = tuple(motion_cfg['size'])
     chunk_size = int(motion_cfg['batch_size'])
     if chunk_size <= 0:
         raise ValueError('motion.batch_size must be positive')
     amp = device.type == 'cuda' and torch.cuda.is_bf16_supported()
     radius = int(motion_cfg['heatmap_radius_cells'])
+    if trajectory_task:
+        short_max_gap = int(horizon_policy.get('short_max_gap', 25))
+        long_min_gap = int(horizon_policy.get('long_min_gap', 50))
+        if not 0 < short_max_gap < long_min_gap:
+            raise ValueError('horizon_policy requires 0 < short_max_gap < long_min_gap')
+        print(
+            f'OSL trajectory horizon policy: <= {short_max_gap} frames -> 1.0s; '
+            f'>= {long_min_gap} frames -> 2.0s; intermediate gaps linearly blend',
+            flush=True,
+        )
     image_root = Path(dataset.data_path)
     made = 0
 
     for source_index, next_index in next_indices.items():
         source_record, next_record = records[source_index], records[next_index]
-        if variant == 'graph':
-            gap = int(next_record['im_name'].rsplit('_', 1)[1][:-4]) - int(source_record['im_name'].rsplit('_', 1)[1][:-4])
-            if gap > int(cfg['temporal_graph']['max_frame_gap']):
-                continue
+        gap = int(next_record['im_name'].rsplit('_', 1)[1][:-4]) - int(source_record['im_name'].rsplit('_', 1)[1][:-4])
+        if max_gap is not None and gap > int(max_gap):
+            continue
         source_boxes = np.asarray(source_record['boxes'], dtype=np.float32).reshape(-1, 4)
         next_boxes = np.asarray(next_record['boxes'], dtype=np.float32).reshape(-1, 4)
         source_memory_ids = np.asarray(source_record['cnt'], dtype=np.int64).reshape(-1) - 1
@@ -161,16 +192,22 @@ def prepare_temporal_prior(cfg, dataset, device, paths, variant='temporal', *,
             with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=amp):
                 semantic_chunk = None if semantic_map is None else torch.from_numpy(semantic_map).unsqueeze(0).expand(len(chunk), -1, -1, -1).to(device)
                 logits = model(images, boxes, crops, pose_chunk, semantic_chunk) if semantic_chunk is not None else model(images, boxes, crops, pose_chunk)
-            heatmaps = logits.float().flatten(1).softmax(1).reshape(logits.shape[0], *logits.shape[-2:]).cpu().numpy()
+            if trajectory_task:
+                heatmaps = horizon_probability(
+                    logits, gap, short_max_gap, long_min_gap, trajectory_task).cpu().numpy()
+            else:
+                heatmaps = logits.float().flatten(1).softmax(1).reshape(logits.shape[0], *logits.shape[-2:]).cpu().numpy()
             for local_index, heatmap in enumerate(heatmaps):
-                if variant == 'graph' and heatmap.max() < float(cfg['temporal_graph']['min_heatmap_peak']):
+                min_peak = (float(cfg['temporal_graph']['min_heatmap_peak']) if variant == 'graph'
+                            else float(cfg.get('temporal_prior', {}).get('min_heatmap_peak', 0.0)))
+                if heatmap.max() < min_peak:
                     continue
                 candidate_scores[start + local_index] = location_scores(
                     heatmap, next_boxes, scale, offset, output_size, radius
                 )
 
         for source_id, scores in zip(source_memory_ids, candidate_scores):
-            if variant == 'graph' and not len(scores):
+            if not len(scores):
                 continue
             if source_id < 0 or source_id >= num_instances:
                 raise ValueError('PRW instance index is outside the CUCPS feature memory')

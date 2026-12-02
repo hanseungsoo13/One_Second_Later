@@ -131,6 +131,24 @@ CUDA_VISIBLE_DEVICES=3 python scripts/cucps/evaluate.py \
 
 기준 모델과 OSL을 사용한 모델을 각각 평가한 뒤 아래 결과 비교 명령을 사용합니다.
 
+### PRW temporal positive/negative propagation
+
+`cucps_temporal_propagation_prw_{e2c,osl,osl_s}.yaml`은 E2-C, OSL, OSL-S 위치 예측기를 선택합니다. `--experiment` 조건은 E0(기존 CUCPS), E1(temporal positive), E2(temporal negative), E3(positive + negative), E4(기존 temporal 보조 점수 + negative propagation)입니다. E1–E4는 같은 카메라·장면의 다음 주석 프레임 중 프레임 번호 간격이 50 이하인 쌍만 사용합니다. PRW의 다음 주석 프레임 간격은 불규칙하므로 간격 제한을 설정에 고정했습니다. 그래프는 학습된 CUCPS 메모리 표현으로 갱신하고, OSL predictor는 고정하며 위치 히트맵은 prior cache에 저장합니다.
+
+한 run을 실행하려면 저장소 루트에서 다음처럼 실행합니다. 세 YAML 파일은 별도 prior cache와 output root를 사용합니다.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python scripts/cucps/train.py \
+  --config configs/cucps_temporal_propagation_prw_e2c.yaml \
+  --variant e2c --experiment e4
+```
+
+`e2c`를 `osl` 또는 `osl_s`로, `e2`를 `e0`–`e4`로 바꿔 15개 조건을 실행합니다. E4는 기존 temporal 방식과 같은 `weight: 0.05` 보조 점수를 HNM 유사도에 더한 뒤, 전파된 negative 쌍을 마스킹합니다. 따라서 보조 점수로 negative 관계가 되살아나지 않으며 HNM/HPM에서 제외됩니다. 매 epoch 공식 PRW full-gallery mAP/Rank-1과 Detection/ReID loss가 `epoch_metrics.jsonl`에 기록됩니다. 같은 파일의 `pseudo_label_metrics`는 PRW GT ID를 분석에만 사용해 pseudo-label precision/recall/F1, same-/cross-camera 품질, 새로 추가·제거된 positive의 품질, 평균 positive set 크기를 요약합니다. 체크포인트 선택·학습에는 GT ID를 사용하지 않습니다. `mAP_drop_from_best`는 최고 mAP 이후의 하락폭을 보여줍니다.
+
+각 run 폴더와 체크포인트 이름에 모델·실험·방식을 포함합니다. 예를 들어 `prw_e2c_e2_temporal_negative_epoch_20.pth`는 E2-C 예측기로 학습한 E2 negative-only 체크포인트이고, E4는 `prw_e2c_e4_temporal_prior_negative_epoch_20.pth`처럼 표시됩니다. 최고 mAP 모델도 실험 이름과 epoch를 포함합니다. E0는 OSL 예측기를 사용하지 않으므로 항상 `prw_cucps_e0_original_cucps`로 표기합니다.
+
+기존 `train` 명령으로 실행하는 모델도 저장할 때부터 같은 식별자를 붙입니다. 예를 들어 E2-C의 HNM prior 실험은 `prw_e2c_temporal_hnm_epoch_04.pth`, OSL은 `prw_osl_temporal_hnm_epoch_04.pth`, OSL-S는 `prw_osl_s_temporal_hnm_epoch_04.pth`로 저장됩니다. 체크포인트 번호는 학습 epoch이며, 학습 도중 중단되어도 저장된 파일명이 실험을 식별합니다. 이미 만들어진 과거 체크포인트 파일명은 변경하지 않습니다.
+
 ## 기존 체크포인트에 대한 주의
 
 이전 PRW 실험에서 사용한 `outputs/pose-runs/20261123-0228/p2/best.pt`에는 학습 데이터가 `../MOT17_prediction`으로 기록돼 있습니다. 따라서 이 체크포인트를 PersonPath22에서 학습한 OSL로 간주하면 안 됩니다. `configs/cucps_temporal_prw_pose_p2.yaml`은 기본적으로 이 기존 체크포인트를 가리킵니다. PersonPath22에서 학습한 OSL을 쓰려면 위처럼 `motion.pose_checkpoint`를 변경해야 합니다.

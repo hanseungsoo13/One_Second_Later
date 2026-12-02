@@ -20,6 +20,8 @@
 
 `baseline`은 OSL을 사용하지 않는 CUCPS 기준 모델이고 `full_bbox_*`는 위치 prior를 만드는 OSL 모델을 선택한다. `graph`는 기존 `full_bbox_c`를 사용하는 별도 prior 활용 방식이다. PRW 정답 사람 ID는 prior 생성이나 pseudo-ID 학습에 사용하지 않는다.
 
+`--experiment e0`–`e4`는 별도의 temporal propagation ablation이다. E1은 1-hop `T*P + P*Tᵀ` positive 확장, E2는 같은 이미지의 sparse cannot-link 쌍 `N`을 1-hop `T*N + N*Tᵀ`로 확장해 HNM의 threshold/WTA/cycle 이전에 제외, E3는 둘을 함께 적용한다. E4는 기존 temporal 보조 점수를 HNM 유사도에 더한 뒤 E2와 같은 negative 마스크를 적용한다. 따라서 temporal 점수는 negative 쌍을 복구할 수 없다. `T`는 frozen OSL heatmap 점수와 CUCPS appearance memory를 사용한 mutual matching으로 구성되며 OSL heatmap과 candidate scores는 sparse prior cache에 둔다. Dense `N×N` temporal graph는 만들지 않는다. PRW GT ID는 epoch별 pseudo-label 분석에서만 사용한다.
+
 ## 별도 분석 실험
 
 `experiments/prw_motion/`은 PRW 쌍 생성 및 OSL 위치 예측 지표를 분석한다. `experiments/temporal_reranking/`은 검색 시점에 위치 점수를 추가하는 별도 실험이다. 이 재정렬은 CUCPS 학습 중 prior를 쓰는 핵심 경로와 다르다. 각 공유용 설정은 `configs/experiments/`에 있다.

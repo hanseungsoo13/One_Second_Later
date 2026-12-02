@@ -106,6 +106,101 @@ def build_temporal_graph(prior_rows, memory, location_weight, min_appearance,
     return graph
 
 
+def frame_instance_ids(records, num_instances):
+    """Return sparse per-image memory-id groups, without reading identity labels."""
+    frames = []
+    seen = set()
+    for record in records:
+        ids = np.asarray(record['cnt'], dtype=np.int64).reshape(-1) - 1
+        ids = [int(i) for i in ids if 0 <= int(i) < num_instances]
+        if any(i in seen for i in ids):
+            raise ValueError('A PRW memory id occurs in more than one frame')
+        seen.update(ids)
+        frames.append(ids)
+    if len(seen) != num_instances:
+        raise ValueError(f'Frame metadata covers {len(seen)} of {num_instances} memory ids')
+    return frames
+
+
+def build_temporal_negative_rows(frames, graph, alpha, min_confidence=0.0):
+    """Build sparse cannot-link lists for N + alpha*T*N + alpha*N*T^T."""
+    if not 0 <= alpha <= 1 or min_confidence < 0:
+        raise ValueError('alpha must be in [0, 1] and min_confidence nonnegative')
+    size = len(graph)
+    same_frame = [set() for _ in range(size)]
+    for frame in frames:
+        for instance in frame:
+            same_frame[instance].update(other for other in frame if other != instance)
+    negatives = [set(values) for values in same_frame]
+    # T is stored as an undirected sparse adjacency list. For each endpoint i,
+    # T*N contributes the same-frame peers of its temporal neighbors; N*T^T
+    # is covered by the symmetric counterpart in this undirected graph.
+    for instance, neighbors in enumerate(graph):
+        for temporal_neighbor, edge_weight in neighbors.items():
+            if alpha * float(edge_weight) < min_confidence:
+                continue
+            negatives[instance].update(same_frame[temporal_neighbor])
+    for instance, row in enumerate(negatives):
+        row.discard(instance)
+    return [tuple(sorted(row)) for row in negatives]
+
+
+def apply_temporal_negative_mask(similarities, query_ids, negative_rows):
+    """Zero forbidden candidates before CUCPS thresholding/WTA/cycle checks."""
+    masked = similarities.clone()
+    for row, query in enumerate(query_ids.detach().cpu().tolist()):
+        columns = negative_rows[int(query)]
+        if columns:
+            masked[row, torch.as_tensor(columns, dtype=torch.long, device=masked.device)] = 0
+    return masked
+
+
+def refine_temporal_positives_1hop(memory, targets, graph, negative_rows, scenes,
+                                   predict, *, beta, min_confidence,
+                                   min_appearance, base_labels=None):
+    """Apply one-hop T*P + P*T^T propagation to batch CUCPS pseudo labels."""
+    if not 0 <= beta <= 1 or min_confidence < 0:
+        raise ValueError('beta must be in [0, 1] and min_confidence nonnegative')
+    original = predict(memory, targets) if base_labels is None else base_labels
+    target_ids = targets.detach().cpu().tolist()
+    unique_targets = sorted(set(int(i) for i in target_ids))
+    neighbor_ids = sorted({int(n) for i in unique_targets for n in graph[int(i)]})
+    neighbor_tensor = torch.as_tensor(neighbor_ids, dtype=torch.long, device=targets.device)
+    neighbor_labels = predict(memory, neighbor_tensor) if neighbor_ids else original.new_zeros((0, original.shape[1]))
+    neighbor_row = {node: row for row, node in enumerate(neighbor_ids)}
+    scenes_list = scenes.detach().cpu().tolist()
+    result = original.clone()
+    for row, target in enumerate(target_ids):
+        target = int(target)
+        additions = {}
+        # T*P: propagate labels from adjacent-frame source rows.
+        for neighbor, weight in graph[target].items():
+            confidence = beta * float(weight)
+            if confidence < min_confidence:
+                continue
+            for candidate in torch.nonzero(neighbor_labels[neighbor_row[neighbor]] > 0).flatten().cpu().tolist():
+                additions[candidate] = max(additions.get(candidate, 0.0), confidence)
+        # P*T^T: propagate each existing positive to its temporal neighbors.
+        for positive in torch.nonzero(original[row] > 0).flatten().cpu().tolist():
+            for candidate, weight in graph[int(positive)].items():
+                confidence = beta * float(weight)
+                if confidence >= min_confidence:
+                    additions[candidate] = max(additions.get(candidate, 0.0), confidence)
+        forbidden = set(negative_rows[target])
+        occupied = {scenes_list[i] for i in torch.nonzero(original[row] > 0).flatten().cpu().tolist()}
+        for candidate, confidence in sorted(additions.items(), key=lambda item: (-item[1], item[0])):
+            if candidate == target or candidate in forbidden or result[row, candidate] > 0:
+                continue
+            scene = scenes_list[candidate]
+            if scene in occupied:
+                continue
+            if float(torch.dot(memory[target], memory[candidate])) < min_appearance:
+                continue
+            result[row, candidate] = 1
+            occupied.add(scene)
+    return result
+
+
 def _reachable(graph, start, hops, alpha):
     best = {int(start): 1.0}
     frontier = dict(best)
