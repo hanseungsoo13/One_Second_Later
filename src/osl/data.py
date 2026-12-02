@@ -94,6 +94,21 @@ class AnnotationDataset(Dataset):
                 'sequence': record['sequence'], 'frame': record['frame'],
                 'person': record['person_id'], 'path': record['image_path'],
                 'mid': torch.tensor([float('nan'), float('nan')])}
+        if 'trajectory_xy' in record:
+            points = np.asarray(record['trajectory_xy'], dtype=np.float32)
+            times = np.asarray(record['trajectory_times_ms'], dtype=np.int64)
+            if points.shape != (11, 2) or times.shape != (11,) or not np.isfinite(points).all():
+                raise ValueError('Expected 11 valid trajectory points and timestamps')
+            clipped = points.copy()
+            clipped[:, 0] = clipped[:, 0].clip(0, w-1)
+            clipped[:, 1] = clipped[:, 1].clip(0, h-1)
+            clipped = clipped * np.array([sx, sy], np.float32) + np.array([px, py], np.float32)
+            original = points * np.array([sx, sy], np.float32) + np.array([px, py], np.float32)
+            result['trajectory'] = torch.from_numpy(clipped)
+            result['trajectory_unclipped'] = torch.from_numpy(original)
+            result['trajectory_original'] = torch.from_numpy(points.copy())
+            result['trajectory_visible'] = torch.from_numpy((points[:,0] >= 0) & (points[:,0] < w) & (points[:,1] >= 0) & (points[:,1] < h))
+            result['trajectory_times_ms'] = torch.from_numpy(times.copy())
         if person_tensor is not None: result['person_crop'] = person_tensor
         if self.semantic_cache:
             import os

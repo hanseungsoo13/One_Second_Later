@@ -16,6 +16,8 @@ from osl.data import AnnotationDataset
 from osl.evaluate import Metrics
 from osl.model import DinoBackbone, Model, heatmap_loss
 from osl.segmentation import cache_metadata
+from osl.trajectory import HORIZON_STEPS, endpoint_loss, trajectory_targets, trajectory_loss
+from osl.trajectory_evaluate import TrajectoryMetrics
 
 
 def device_batch(batch, device):
@@ -56,29 +58,36 @@ def make_dataset(data, model_config, variant, split, shuffle_pose=False):
     )
 
 
-def make_model(model_config, variant, device):
+def make_model(model_config, variant, device, task="single"):
     backbone = DinoBackbone(model_config['repo'], model_config['weights'], model_config['name'])
     return Model(backbone, variant.transformer, person_branch=variant.person_branch,
                  pose_fusion=variant.pose_fusion,
-                 semantic_channels=150 if variant.semantic else None).to(device)
+                 semantic_channels=150 if variant.semantic else None,
+                 output_channels=1 if task == "single" else 4).to(device)
 
 
-def forward_loss(model, batch, sigma):
+def forward_loss(model, batch, sigma, task="single"):
     logits = model(batch['image'], batch['bbox'], batch.get('person_crop'),
                    batch.get('pose'), batch.get('semantic'))
-    loss = heatmap_loss(logits, batch['target'], batch['image'].shape[-2:], sigma)
+    if task == 'single':
+        loss = heatmap_loss(logits, batch['target'], batch['image'].shape[-2:], sigma)
+    elif task == 'endpoint':
+        loss = endpoint_loss(logits, batch['trajectory'][:, list(HORIZON_STEPS)], batch['image'].shape[-2:], sigma)
+    else:
+        target = trajectory_targets(logits, batch['trajectory'], batch['image'].shape[-2:], sigma)
+        loss = trajectory_loss(logits, target)
     return logits, loss
 
 
-def evaluate(model, loader, device, dtype, amp, sigma):
+def evaluate(model, loader, device, dtype, amp, sigma, task="single", area_fraction=.05):
     model.eval()
-    metrics = Metrics()
+    metrics = Metrics() if task == 'single' else TrajectoryMetrics(task, area_fraction)
     total, count = 0.0, 0
     with torch.no_grad():
         for raw in loader:
             batch = device_batch(raw, device)
             with torch.autocast(device_type=device.type, dtype=dtype, enabled=amp):
-                logits, loss = forward_loss(model, batch, sigma)
+                logits, loss = forward_loss(model, batch, sigma, task)
             metrics.update(batch, logits)
             total += loss.item() * len(batch['image'])
             count += len(batch['image'])
@@ -90,6 +99,12 @@ def main():
     cfg = yaml.safe_load(Path(args.config).read_text())
     data, training, model_config = cfg['data'], cfg['training'], cfg['model']
     variant = validate_osl_config(cfg)
+    prediction = cfg.get('prediction', {})
+    task = prediction.get('task', 'single')
+    if task not in ('single', 'endpoint', 'trajectory'): raise ValueError('Invalid prediction task')
+    area_fraction = prediction.get('area_fraction', .05)
+    if not 0 < area_fraction <= 1: raise ValueError('area_fraction must be in (0, 1]')
+    if task != 'single' and args.action in ('e0', 'visualize'): raise ValueError('Multi-horizon e0/visualize is not implemented')
     if args.shuffle_pose and (not variant.pose_fusion or args.action != 'eval'):
         raise ValueError('--shuffle-pose requires pose evaluation')
     check_camera_splits(data)
@@ -111,7 +126,7 @@ def main():
         print(json.dumps(metrics.result(), indent=2))
         return
 
-    model = make_model(model_config, variant, device)
+    model = make_model(model_config, variant, device, task)
     if args.checkpoint:
         model.load_state_dict(torch.load(args.checkpoint, map_location=device, weights_only=False)['model'])
     if args.action in ('eval', 'visualize') and not args.checkpoint:
@@ -132,7 +147,7 @@ def main():
         run = wandb.init(entity=cfg['wandb']['entity'], project=cfg['wandb']['project'],
                          config=cfg, mode=cfg['wandb'].get('mode', 'online'))
     if args.action == 'eval':
-        print(json.dumps(evaluate(model, val_loader, device, dtype, amp, training['sigma']), indent=2))
+        print(json.dumps(evaluate(model, val_loader, device, dtype, amp, training['sigma'], task, area_fraction), indent=2))
         return
     if args.action == 'visualize':
         from osl.visualize import save_examples
@@ -152,7 +167,7 @@ def main():
             model.train()
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device.type, dtype=dtype, enabled=amp):
-                _, loss = forward_loss(model, batch, training['sigma'])
+                _, loss = forward_loss(model, batch, training['sigma'], task)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
@@ -170,28 +185,28 @@ def main():
             group['lr'] = training['lr'] / training['warmup_epochs']
     for epoch in range(training['epochs']):
         model.train()
-        total, count, train_metrics = 0.0, 0, Metrics()
+        total, count, train_metrics = 0.0, 0, Metrics() if task == 'single' else None
         for raw in loader:
             batch = device_batch(raw, device)
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device.type, dtype=dtype, enabled=amp):
-                logits, loss = forward_loss(model, batch, training['sigma'])
+                logits, loss = forward_loss(model, batch, training['sigma'], task)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
             total += loss.item() * len(batch['image'])
             count += len(batch['image'])
-            train_metrics.update(batch, logits.detach())
-        metrics = evaluate(model, val_loader, device, dtype, amp, training['sigma'])
+            if train_metrics is not None: train_metrics.update(batch, logits.detach())
+        metrics = evaluate(model, val_loader, device, dtype, amp, training['sigma'], task, area_fraction)
         metrics['train_loss'] = total / count
         metrics['epoch'] = epoch + 1
-        metrics.update({f'train/{key}': value for key, value in train_metrics.result().items()})
+        if train_metrics is not None: metrics.update({f'train/{key}': value for key, value in train_metrics.result().items()})
         print(json.dumps(metrics), flush=True)
         with (output / 'metrics.jsonl').open('a') as log:
             log.write(json.dumps(metrics) + '\n')
         if run:
             run.log(metrics, step=epoch + 1)
-        score = metrics['overall/moving_0/argmax_fde_px']
+        score = metrics['overall/moving_0/argmax_fde_px'] if task == 'single' else metrics['ade_4_horizons_px'] if task == 'endpoint' else metrics['loss']
         if score < best:
             best, stale_epochs = score, 0
             torch.save({'model': model.state_dict(), 'config': cfg, 'epoch': epoch + 1,

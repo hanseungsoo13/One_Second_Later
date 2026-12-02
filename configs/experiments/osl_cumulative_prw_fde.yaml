@@ -1,0 +1,9 @@
+prw:
+  root: /root/dataset/PersonSearch/PRW-v16.04.20
+motion:
+  pose:
+    model: https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip
+    input_size: [192, 256]
+    backend: onnxruntime
+    # This local environment has only CPUExecutionProvider installed.
+    device: cpu

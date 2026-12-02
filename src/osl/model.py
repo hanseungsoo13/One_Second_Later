@@ -61,7 +61,7 @@ class PoseEncoder(nn.Module):
 
 class Model(nn.Module):
 
-    def __init__(self, backbone, transformer=True, dim=256, person_branch=False, crop_size=None, pose_fusion=None, semantic_channels=None):
+    def __init__(self, backbone, transformer=True, dim=256, person_branch=False, crop_size=None, pose_fusion=None, semantic_channels=None, output_channels=1):
         super().__init__()
         self.backbone = backbone
         if person_branch and (not transformer):
@@ -78,7 +78,7 @@ class Model(nn.Module):
         self.person_projection = nn.Linear(backbone.channels, dim) if person_branch else None
         self.projection = nn.Sequential(nn.Conv2d(backbone.channels + 4 + (64 if semantic_channels else 0), dim, 1), nn.GroupNorm(32, dim), nn.GELU())
         self.transformer = nn.TransformerEncoder(nn.TransformerEncoderLayer(dim, 8, 1024, 0.1, batch_first=True, norm_first=True), 2, enable_nested_tensor=False) if transformer else None
-        self.decoder = nn.Sequential(nn.Conv2d(dim, 128, 3, padding=1), nn.GroupNorm(32, 128), nn.GELU(), nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False), nn.Conv2d(128, 64, 3, padding=1), nn.GELU(), nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False), nn.Conv2d(64, 32, 3, padding=1), nn.GELU(), nn.Conv2d(32, 1, 1))
+        self.decoder = nn.Sequential(nn.Conv2d(dim, 128, 3, padding=1), nn.GroupNorm(32, 128), nn.GELU(), nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False), nn.Conv2d(128, 64, 3, padding=1), nn.GELU(), nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False), nn.Conv2d(64, 32, 3, padding=1), nn.GELU(), nn.Conv2d(32, output_channels, 1))
 
     def forward(self, image, bbox, person_crop=None, pose=None, semantic=None):
         f = self.backbone(image)
