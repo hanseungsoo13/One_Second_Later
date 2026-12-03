@@ -91,7 +91,7 @@ model:
   semantic:
     model: nvidia/segformer-b2-finetuned-ade-512-512
     revision: de01bae28967510f9ddd496c60a969357195400c
-    cache: ../One_Second_Later-p2-seg/outputs/personpath22-osl-s/semantic-cache/ade20k.sqlite
+    cache: outputs/personpath22-osl-s/semantic-cache/ade20k.sqlite
     device: cuda
 training:
   seed: 42

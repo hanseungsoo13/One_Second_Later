@@ -10,7 +10,7 @@ motion:
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
   name: dinov3_vitb16
   checkpoint: outputs/personpath22-ground-view-e2c-20261119-01/best.pt
-  pose_checkpoint: ../One_Second_Later-p2-seg/outputs/personpath22-osl-s/run-01/best.pt
+  pose_checkpoint: outputs/personpath22-osl-s/run-refactor-20261125-01/best.pt
   size: [384, 640]
   batch_size: 4
   heatmap_radius_cells: 1
