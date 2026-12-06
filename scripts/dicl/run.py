@@ -64,6 +64,48 @@ def environment_python(conda_env):
     return [conda_prefix(), 'run', '-n', conda_env, 'python']
 
 
+def prepare_temporal_integration(dicl_root, settings, prw_root):
+    """Apply the pinned DICL hook and return child env plus cfg overrides."""
+    prior = settings.get('temporal_prior')
+    if not prior or not prior.get('enabled', True):
+        return None, []
+
+    patch_path = ROOT / 'scripts' / 'dicl' / 'patches' / 'temporal-prior.patch'
+    check = subprocess.run(['git', 'apply', '--check', str(patch_path)], cwd=dicl_root,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if check.returncode == 0:
+        subprocess.run(['git', 'apply', str(patch_path)], cwd=dicl_root, check=True)
+    else:
+        reverse = subprocess.run(['git', 'apply', '--reverse', '--check', str(patch_path)],
+                                 cwd=dicl_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if reverse.returncode != 0:
+            raise RuntimeError('Pinned DICL temporal-prior patch cannot be applied cleanly: {}'.format(
+                check.stderr.decode('utf-8', errors='replace').strip()))
+
+    overrides = []
+    cache = Path(prior['cache_path']).expanduser().resolve()
+    if not cache.is_file():
+        raise ValueError('Temporal-prior cache does not exist: {}'.format(cache))
+    values = dict(prior)
+    values.update({'enabled': True, 'cache_path': str(cache),
+                   'prw_root': str(prw_root),
+                   'annotation_file': str(dicl_root / 'demo' / 'anno' / 'prw' / 'train_pid.json')})
+    overrides.extend('TEMPORAL_PRIOR.{}={}'.format(key, value)
+                     for key, value in values.items())
+
+    env = os.environ.copy()
+    pythonpath_entries = [
+        str(ROOT / 'scripts' / 'dicl'),
+        str(dicl_root / 'mmcv'),
+        str(dicl_root),
+    ]
+    pythonpath = env.get('PYTHONPATH', '')
+    if pythonpath:
+        pythonpath_entries.append(pythonpath)
+    env['PYTHONPATH'] = os.pathsep.join(pythonpath_entries)
+    return env, overrides
+
+
 def run_train(args):
     settings = read_config(args.config)
     prw_root = Path(args.prw_root or settings['prw_root']).expanduser().resolve()
@@ -74,6 +116,8 @@ def run_train(args):
     output.mkdir(parents=True, exist_ok=True)
     upstream_config = dicl_root / settings.get('upstream_config', 'configs/dicl/prw_dicl.py')
     overrides = build_cfg_overrides(prw_root, dicl_root, output)
+    child_env, prior_overrides = prepare_temporal_integration(dicl_root, settings, prw_root)
+    overrides.extend(prior_overrides)
     overrides.extend(['total_epochs={}'.format(epochs),
                       'data.samples_per_gpu={}'.format(settings.get('samples_per_gpu', 4)),
                       'data.workers_per_gpu={}'.format(settings.get('workers_per_gpu', 4))])
@@ -81,11 +125,12 @@ def run_train(args):
                                                      '--cfg-options'] + overrides
     metadata = {'command': command, 'dicl_revision': REVISION, 'prw_root': str(prw_root),
                 'config': str(Path(args.config).resolve()), 'epochs': epochs,
-                'environment': args.conda_env, 'output_dir': str(output)}
+                'environment': args.conda_env, 'output_dir': str(output),
+                'temporal_prior': settings.get('temporal_prior')}
     (output / 'run.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     print('Training command: {}'.format(' '.join(command)), flush=True)
     print('Run output: {}'.format(output), flush=True)
-    subprocess.run(command, cwd=dicl_root, check=True)
+    subprocess.run(command, cwd=dicl_root, env=child_env, check=True)
     return output
 
 
@@ -102,13 +147,15 @@ def run_evaluate(args):
     upstream_config = dicl_root / settings.get('upstream_config', 'configs/dicl/prw_dicl.py')
     result_pickle = output / 'results_1000.pkl'
     overrides = build_cfg_overrides(prw_root, dicl_root, output)
+    child_env, prior_overrides = prepare_temporal_integration(dicl_root, settings, prw_root)
+    overrides.extend(prior_overrides)
     command = environment_python(args.conda_env) + ['tools/test.py', str(upstream_config),
                                                     str(checkpoint), '--eval', 'bbox', '--out',
                                                     str(result_pickle), '--cfg-options'] + overrides
     (output / 'evaluation-command.json').write_text(json.dumps(command, indent=2) + '\n', encoding='utf-8')
     print('Detection command: {}'.format(' '.join(command)), flush=True)
     print('Evaluation output: {}'.format(output), flush=True)
-    subprocess.run(command, cwd=dicl_root, check=True)
+    subprocess.run(command, cwd=dicl_root, env=child_env, check=True)
     evaluator_metrics = output / 'official-metrics.json'
     metrics = run_official_evaluator(dicl_root, prw_root, output, evaluator_metrics,
                                     args.max_probes, args.conda_env)

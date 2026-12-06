@@ -85,4 +85,38 @@ conda activate flypose
 python scripts/osl/train.py --config configs/osl/personpath22_pose2.yaml
 ```
 
-The DICL scripts prefer the interpreter at `/root/workplace/miniconda3/envs/dicl/bin/python` (override with `DICL_ENV_PREFIX`) and fall back to `conda run -n dicl` when that prefix is unavailable. They do not import OSL modules. A later DICL+OSL experiment can export a serialized OSL prior from the existing OSL environment and consume that file in a DICL-side adapter; score fusion is outside this baseline.
+The DICL scripts prefer the interpreter at `/root/workplace/miniconda3/envs/dicl/bin/python` (override with `DICL_ENV_PREFIX`) and fall back to `conda run -n dicl` when that prefix is unavailable. DICL+OSL uses a serialized sparse prior, so it does not import OSL's Python 3.10 code into the Python 3.7 DICL environment. The training runner applies the pinned DICL hook patch idempotently and reads the cache through a Python 3.7-compatible adapter.
+
+## DICL + temporal prior
+
+Five experiment configs are provided:
+
+| Config | Prior | Distance update |
+| --- | --- | --- |
+| `configs/dicl/prw_osl_direct_distance.yaml` | OSL-S | Direct sparse `max(0, D_Jaccard - lambda_osl * L)` correction |
+| `configs/dicl/prw_osl_positive.yaml` | OSL-S | Mutual high-confidence temporal matches reduce distance |
+| `configs/dicl/prw_osl_negative.yaml` | OSL-S | Same-frame co-occurrence around a mutual match increases distance |
+| `configs/dicl/prw_osl_both.yaml` | OSL-S | Positive and negative updates |
+| `configs/dicl/prw_sb_both.yaml` | S+B | Positive and negative control |
+
+Run each experiment with the same 26-epoch schedule as the baseline:
+
+```bash
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py train --config configs/dicl/prw_osl_direct_distance.yaml
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py train --config configs/dicl/prw_osl_positive.yaml
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py train --config configs/dicl/prw_osl_negative.yaml
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py train --config configs/dicl/prw_osl_both.yaml
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py train --config configs/dicl/prw_sb_both.yaml
+```
+
+Change `CUDA_VISIBLE_DEVICES` to an available GPU. Each config writes to its own timestamped run directory. Evaluation uses the same config that trained the checkpoint:
+
+```bash
+CUDA_VISIBLE_DEVICES=2 python scripts/dicl/run.py evaluate \
+  --config configs/dicl/prw_osl_both.yaml \
+  --checkpoint outputs/dicl/prw-osl-both/<run-id>/epoch_26.pth
+```
+
+Before applying any distance update, the adapter verifies the cache layout fingerprint against `frame_train.mat` and PRW annotation files, aligns prior boxes one-to-one to DICL annotations by IoU, and checks the DICL memory row count. It derives frame groups from this verified annotation mapping rather than relying on the separate memory image-ID values. The direct-distance config keeps forward pairs in the same PRW camera segment with a frame gap no greater than 50, aggregates available scores per unordered pair, and applies `max(0, D_Jaccard - lambda_osl * L)` symmetrically. It does not allocate a second dense matrix. The other configs use the appearance-filtered mutual-match strategy. DICL's three-epsilon reliability clustering and same-image context processing remain in place.
+
+The initial config uses `positive_weight=0.03`, `negative_weight=0.03`, `location_weight=0.25`, and the listed confidence thresholds. These are starting experiment settings, not tuned or validated gains; keep them fixed when comparing E0–E4. The baseline config remains unchanged.
