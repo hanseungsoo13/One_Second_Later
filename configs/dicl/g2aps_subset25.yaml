@@ -1,0 +1,9 @@
+g2aps_root: /root/dataset/PersonSearch/G2APS/G2APS/G2APS
+dicl_root: external/DICL
+annotation_dir: outputs/dicl/g2aps-subset25/annotations
+output_root: outputs/dicl/g2aps-subset25/runs
+subset_fraction: 0.25
+subset_seed: 17
+epochs: 26
+samples_per_gpu: 4
+workers_per_gpu: 4

@@ -287,3 +287,5 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 공유용 시작점은 `configs/osl/personpath22_pose2.yaml`과 `configs/cucps/prw_pose2.yaml`입니다. 예제의 `/path/to/...` 값과 사용할 시퀀스 목록을 실제 환경에 맞게 수정하세요. 예제 PersonPath22 설정은 시퀀스 하나만 선택하므로 기존 68개 시퀀스 실험의 재현 설정이 아닙니다. 각 실험은 별도의 출력 디렉터리와 prior 캐시를 사용하세요.
 
 `configs/` 최상위의 파일은 이전 실험 명령과 재현 이력을 위해 보관합니다. 일부에 서버 절대경로와 과거 결과 경로가 남아 있으므로 실행 전에 확인하세요. `configs/examples/`는 이전 공유용 예제 경로의 호환성을 위해 남겨두었습니다.
+
+DICL의 G2APS baseline 및 CUCPS와 같은 25% 분할 사용법은 [DICL G2APS 안내](docs/experiments/dicl-g2aps.md)를 참고하세요.
