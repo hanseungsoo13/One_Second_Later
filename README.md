@@ -11,8 +11,37 @@ OSL은 현재 이미지, 사람 bbox, 사람 주변 crop과 RTMPose 관절을 �
 - `src/integration/`: OSL 위치 점수를 CUCPS 학습의 prior로 변환·결합.
 - `experiments/`, `configs/experiments/`: PRW 위치 예측 보조 분석과 검색 시점 재정렬 실험.
 - `tests/`: 모델, 데이터, 캐시 및 기존·새 실행 경로의 회귀 테스트.
+- `scripts/dicl/`, `configs/dicl/`: 별도 Conda 환경에서 실행하는 공식 DICL PRW baseline.
 
 경로는 모두 저장소 루트를 작업 디렉터리로 실행하는 기준입니다. 이전 최상위 실행 경로 대신 위 폴더의 명령을 사용하세요.
+
+## DICL PRW baseline
+
+DICL은 Python 3.7/PyTorch 1.10.1 기반의 별도 `dicl` 환경을 사용합니다. 설정 과정은 기존 OSL용 `flypose` 환경과 의존성을 바꾸지 않습니다. 저장소 루트에서 설치와 PRW 파일 검증을 실행합니다.
+
+```bash
+bash scripts/dicl/setup.sh
+python scripts/dicl/prepare_prw.py
+```
+
+공식 26 epoch 학습과 체크포인트 평가는 다음과 같습니다. 출력은 고유한 `outputs/dicl/prw/<run-id>/` 폴더에 저장됩니다.
+
+```bash
+python scripts/dicl/run.py train
+python scripts/dicl/run.py evaluate \
+  --checkpoint outputs/dicl/prw/<run-id>/epoch_26.pth
+```
+
+1 epoch smoke 학습과 검색 probe 3개로 평가 경로를 확인하려면 아래처럼 실행합니다. 검출 단계는 전체 PRW gallery를 만들고, 검색 지표 계산만 probe 3개로 제한합니다.
+
+```bash
+python scripts/dicl/run.py train --epochs 1
+python scripts/dicl/run.py evaluate \
+  --checkpoint outputs/dicl/prw/<smoke-run-id>/epoch_1.pth \
+  --max-probes 3
+```
+
+OSL/CUCPS 작업은 기존 환경에서 계속 실행합니다. 현재 서버에서는 `conda activate flypose`를 사용하고, 새 환경을 만드는 경우에는 위의 기존 설치 절차를 따르세요. DICL과 OSL은 같은 프로세스에서 import하지 않으며, 이후 결합 실험은 파일로 저장한 OSL prior를 DICL 실행에 전달하는 방식으로 추가할 수 있습니다. 실행 예시와 상세 경로는 [DICL PRW baseline 안내](docs/experiments/dicl-prw-baseline.md)에 있습니다.
 
 ## 0. 설치 및 데이터 준비
 

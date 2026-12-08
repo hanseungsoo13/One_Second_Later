@@ -1,0 +1,8 @@
+# Local adapter settings; the model and optimization stay in upstream prw_dicl.py.
+prw_root: /root/dataset/PersonSearch/PRW-v16.04.20
+dicl_root: external/DICL
+upstream_config: configs/dicl/prw_dicl.py
+output_root: outputs/dicl/prw
+epochs: 26
+samples_per_gpu: 4
+workers_per_gpu: 4

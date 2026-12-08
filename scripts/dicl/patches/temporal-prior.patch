@@ -1,0 +1,22 @@
+diff --git a/mmdet/core/label_generators/dbscan_context.py b/mmdet/core/label_generators/dbscan_context.py
+index 0000000..0000000 100644
+--- a/mmdet/core/label_generators/dbscan_context.py
++++ b/mmdet/core/label_generators/dbscan_context.py
+@@ -5,5 +5,6 @@
+ import torch
+ from sklearn.cluster import DBSCAN
++from temporal_prior import apply_temporal_prior
+ from .finch import FINCH
+ from .compute_dist import build_dist
+ from time import time
+@@ -175,7 +176,10 @@
+     else:
+ 
+         # compute distance matrix by features
+         dist = build_dist(cfg.PSEUDO_LABELS, features, verbose=True)
++        temporal_cfg = cfg.get('TEMPORAL_PRIOR', None)
++        if temporal_cfg and temporal_cfg.get('enabled', False):
++            dist = apply_temporal_prior(dist, features, all_inds, temporal_cfg)
+ 
+         # begin_time = time()
+         # dist = torch.from_numpy(dist).cuda()

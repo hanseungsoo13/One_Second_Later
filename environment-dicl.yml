@@ -1,0 +1,22 @@
+name: dicl
+channels:
+  - pytorch
+  - nvidia/label/cuda-11.4.3
+  - nvidia
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.7
+  - pip
+  - pytorch=1.10.1=py3.7_cuda11.3_cudnn8.2.0_0
+  - torchvision=0.11.2=py37_cu113
+  - cudatoolkit=11.3
+  - cuda-nvcc=11.4.152
+  - cuda-cudart-dev=11.4.148
+  - cuda-libraries-dev=11.4.3
+  - gcc_linux-64=10
+  - gxx_linux-64=10
+  - libxcrypt
+  - numba=0.56.4
+  - yapf=0.32.0
+  - pynndescent=0.5.8

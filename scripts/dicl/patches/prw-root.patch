@@ -1,0 +1,66 @@
+--- a/test_results_prw.py
++++ b/test_results_prw.py
+@@ -11,6 +11,8 @@
+ from sklearn.metrics import average_precision_score
+ from sklearn.preprocessing import normalize
+ import sys
++import argparse
++import json
+ from iou_utils import get_max_iou
+ import torch
+ 
+@@ -119,11 +121,13 @@
+     return gt_roidb
+ 
+ # @jit(forceobj=True)
+-def main(det_thresh=0.05, gallery_size=-1, ignore_cam_id=True, input_path=None):
+-    results_path = './work_dirs/' + input_path
+-
+-    data_root = '/storage/disk1/wjb/CGPS/data/PRW-v16.04.20/'
++def main(det_thresh=0.05, gallery_size=-1, ignore_cam_id=True, input_path=None, data_root=None, metrics_path=None, max_probes=None):
++    results_path = input_path if osp.isabs(input_path) else osp.join('./work_dirs', input_path)
++
++    data_root = data_root or '/storage/disk1/wjb/CGPS/data/PRW-v16.04.20/'
+     probe_set = load_probes(data_root)
++    if max_probes is not None:
++        probe_set = probe_set[:max_probes]
+     gallery_set = gt_roidbs(data_root)
+ 
+     name_id = dict()
+@@ -177,7 +181,12 @@
+         # feat = normalize(det[0][:, 5:], axis=1)
+         gallery_feat.append(feat)
+     
+-    search_performance_calc(gallery_set, probe_set, gallery_det, gallery_feat, probe_feat, det_thresh, gallery_size, ignore_cam_id)
++    metrics = search_performance_calc(gallery_set, probe_set, gallery_det, gallery_feat, probe_feat, det_thresh, gallery_size, ignore_cam_id)
++    metrics.update({'num_probes': len(probe_set), 'det_thresh': float(det_thresh), 'ignore_cam_id': bool(ignore_cam_id)})
++    if metrics_path:
++        with open(metrics_path, 'w') as stream:
++            json.dump(metrics, stream, indent=2)
++            stream.write('\n')
+ 
+ # @jit(forceobj=True)
+ def search_performance_calc(gallery_set, probe_set,
+@@ -313,13 +322,17 @@
+     accs = np.mean(accs, axis=0)
+     for i, k in enumerate(topk):
+         print('  top-{:2d} = {:.2%}'.format(k, accs[i]))
++    return {'mAP': float(mAP), 'rank_1': float(accs[0]), 'rank_5': float(accs[1]), 'rank_10': float(accs[2])}
+ 
+     
+ 
+ 
+ if __name__ == "__main__":
+-    # for t in [0.05, 0.15, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]:
+-    #     print('---------')
+-    #     print(t)
+-    #     main(det_thresh=t, input_path=sys.argv[1])
+-    main(det_thresh=0.5, input_path=sys.argv[1])
++    parser = argparse.ArgumentParser(description='Official DICL PRW person-search evaluation')
++    parser.add_argument('--results-dir', required=True)
++    parser.add_argument('--prw-root', required=True)
++    parser.add_argument('--metrics', required=True)
++    parser.add_argument('--max-probes', type=int)
++    args = parser.parse_args()
++    main(det_thresh=0.5, input_path=args.results_dir, data_root=args.prw_root,
++         metrics_path=args.metrics, max_probes=args.max_probes)

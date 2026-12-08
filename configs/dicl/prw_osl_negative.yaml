@@ -1,0 +1,19 @@
+prw_root: /root/dataset/PersonSearch/PRW-v16.04.20
+dicl_root: external/DICL
+upstream_config: configs/dicl/prw_dicl.py
+output_root: outputs/dicl/prw-osl-negative
+epochs: 26
+samples_per_gpu: 4
+workers_per_gpu: 4
+temporal_prior:
+  enabled: true
+  cache_path: /root/workplace/assignment/principle_of_deeplearning/PRW_cucps_temporal_pose/cache/prw_train_osl_s_cumulative_trajectory.npz
+  mode: negative
+  max_frame_gap: 50
+  location_weight: 0.25
+  min_appearance: 0.25
+  min_combined: 0.35
+  min_margin: 0.03
+  positive_weight: 0.03
+  negative_weight: 0.03
+  min_negative_confidence: 0.45
