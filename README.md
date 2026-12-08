@@ -1,6 +1,6 @@
 # One Second Later
 
-PersonPath22에서 사람의 다음 위치를 히트맵으로 예측하는 **OSL(One Second Later)** 모델을 학습하고, 이 모델의 위치 점수를 PRW의 CUCPS pseudo-ID 학습에 사용하는 방법입니다. 아래 명령은 모두 `One_Second_Later` 디렉터리에서 실행합니다.
+PersonPath22에서 사람의 다음 위치를 히트맵으로 예측하는 **OSL(One Second Later)** 모델을 학습하고, 이 위치 점수를 PRW 또는 G2APS의 CUCPS pseudo-ID 학습에 사용하는 프로젝트입니다. 아래 명령은 모두 `One_Second_Later` 디렉터리에서 실행합니다.
 
 OSL은 현재 이미지, 사람 bbox, 사람 주변 crop과 RTMPose 관절을 입력받습니다. Pose 특징을 사람 외형 특징에 gated fusion으로 결합하고 다음 위치 히트맵을 출력합니다. PRW에서는 OSL을 고정한 채 CUCPS를 학습합니다. 기본 OSL 모델 이름은 `full_bbox_pose2`입니다. 이전 이름도 호환용으로 사용할 수 있습니다.
 
@@ -85,6 +85,29 @@ python scripts/osl/build_personpath22.py \
 
 PRW OSL 학습에는 사용할 OSL 모델의 체크포인트가 필요합니다. pose 모델은 `motion.pose_checkpoint`에 지정하고, pose가 없는 모델은 `motion.checkpoint`에 지정합니다. 기존 temporal-prior 캐시는 메타데이터 형식이 바뀌었으므로 새 캐시 경로를 지정해 다시 생성하세요.
 
+### G2APS 다운로드와 공식 분할
+
+G2APS 원본은 CUHK-SYSU와 같은 `Image/SSM` 및 MAT annotation 구조를 사용합니다. `G2APS.zip`을 `~/dataset/PersonSearch/G2APS/G2APS`에서 풀어 `G2APS/Image/SSM`과 `G2APS/annotation`이 만들어지게 합니다. 학습 YAML은 안쪽 `G2APS` 디렉터리를 가리킵니다.
+
+`configs/cucps/g2aps.yaml`은 공식 분할을 그대로 사용합니다: Train.mat의 2,078개 학습 ID와 21,962개 train 이미지, 별도의 9,808개 test pool, 그리고 TestG50의 566개 ground query와 query당 50개 aerial gallery 이미지입니다. G2APS에는 TestG50만 제공되므로 평가는 고정 50-image gallery 프로토콜로 저장됩니다. OSL temporal pair는 이미지 이름의 카메라/시나리오/고도 prefix(예: `S1_20`) 안에서만 연결합니다.
+
+```bash
+# CUCPS baseline
+CUDA_VISIBLE_DEVICES=3 PYTHONPATH=src conda run --no-capture-output -n flypose \
+  python -u scripts/cucps/train.py --config configs/cucps/g2aps.yaml --variant baseline
+
+# CUCPS + frozen PersonPath22 OSL
+CUDA_VISIBLE_DEVICES=4 PYTHONPATH=src conda run --no-capture-output -n flypose \
+  python -u scripts/cucps/train.py --config configs/cucps/g2aps.yaml --variant osl
+
+# Evaluate an epoch checkpoint with official TestG50
+PYTHONPATH=src conda run --no-capture-output -n flypose \
+  python -u scripts/cucps/evaluate.py --config configs/cucps/g2aps.yaml \
+  --checkpoint /path/to/checkpoint.pth
+```
+
+학습 산출물과 OSL prior cache는 `../G2APS_cucps/` 아래에 저장됩니다. 압축이 불완전해 빠진 train 이미지는 메모리 index를 다시 매겨 제외하고 실행 정보를 남기며, TestG50 query/gallery 이미지가 빠져 있으면 평가를 바꾸지 않도록 오류로 중단합니다.
+
 ## 1. PersonPath22 OSL 위치 예측 학습
 
 `configs/osl/personpath22_pose2.yaml`은 한 개 시퀀스를 사용하는 공유용 예제입니다. 데이터·가중치 경로와 시퀀스 목록을 환경에 맞게 수정하고, 새 실험마다 `training.output`을 바꾸세요. 기존 68개 시퀀스 설정은 `configs/personpath22_osl.yaml`에 보존했습니다.
@@ -99,7 +122,26 @@ CUDA_VISIBLE_DEVICES=2 python scripts/osl/train.py --config configs/osl/personpa
 
 캐시는 재실행 시 기존 레코드를 재사용합니다. 학습은 검증 FDE가 가장 낮은 모델을 `outputs/example/osl/best.pt`에 저장합니다. 기존 출력 디렉터리에 학습 로그가 있으면 덮어쓰지 않으므로 설정에서 새 경로를 지정하세요.
 
-## 2. PRW OSL 기반 CUCPS 학습
+## 2. MOT20 CUCPS train/holdout 실험
+
+`configs/cucps/mot20.yaml`은 MOT20-01/03/05를 학습에, MOT20-02를 holdout 평가에 사용합니다. 시퀀스의 `seqinfo.ini` FPS를 읽어 각 시퀀스에서 첫 프레임부터 1초 간격으로 샘플링하고, MOT20 GT의 pedestrian class만 사용합니다. holdout 평가는 각 ID의 첫 관측 bbox를 query로 만들고 MOT20-02 전체 샘플을 gallery로 삼아 CUCPS의 detection 기반 mAP·Rank-1을 계산합니다.
+
+```bash
+python scripts/cucps/train.py \
+  --config configs/cucps/mot20.yaml --variant baseline
+
+python scripts/cucps/evaluate.py \
+  --config configs/cucps/mot20.yaml \
+  --checkpoint outputs/mot20-cucps/runs/baseline/<run>/mot20_cucps_baseline_epoch_25.pth
+
+# Train CUCPS with the frozen PersonPath22 OSL P2 location prior.
+CUDA_VISIBLE_DEVICES=7 python scripts/cucps/train.py \
+  --config configs/cucps/mot20.yaml --variant osl
+```
+
+`baseline` 또는 `osl`을 실행할 수 있습니다. OSL 설정은 `outputs/personpath22-osl/run-01/best.pt`를 고정 위치 예측기로 사용하고, 1 FPS 인접 프레임의 prior를 `outputs/mot20-cucps-osl/prior_train_1fps.npz`에 캐시합니다. OSL 체크포인트는 CUCPS 학습 중 갱신하지 않습니다. 평가 결과는 체크포인트 옆 `-regular.json` 파일에 저장됩니다. 기본 실행은 25 epoch이며, MOT20 test split에는 공개 GT가 없어 공식 test 평가 대신 train split 내 MOT20-02 holdout을 사용합니다.
+
+## 3. PRW OSL 기반 CUCPS 학습
 
 `configs/cucps/prw_pose2.yaml`은 공유용 예제입니다. `motion.pose_checkpoint`에 위 학습의 `best.pt`를 지정하고 별도의 prior 캐시와 출력 경로를 설정하세요. 데이터·체크포인트 경로를 확인하세요. 다른 OSL 체크포인트를 사용할 때는 `motion.pose_checkpoint`와 `temporal_prior.cache`를 함께 변경하세요.
 
@@ -153,7 +195,7 @@ CUDA_VISIBLE_DEVICES=0 python scripts/cucps/train.py \
 
 이전 PRW 실험에서 사용한 `outputs/pose-runs/20261123-0228/p2/best.pt`에는 학습 데이터가 `../MOT17_prediction`으로 기록돼 있습니다. 따라서 이 체크포인트를 PersonPath22에서 학습한 OSL로 간주하면 안 됩니다. `configs/cucps_temporal_prw_pose_p2.yaml`은 기본적으로 이 기존 체크포인트를 가리킵니다. PersonPath22에서 학습한 OSL을 쓰려면 위처럼 `motion.pose_checkpoint`를 변경해야 합니다.
 
-## 3. OSL + 장면 분할 학습
+## 4. OSL + 장면 분할 학습
 
 `configs/osl/personpath22_pose_seg.yaml`은 OSL에 SegFormer-B2의 150개 장면 분할 확률 특징을 추가합니다. 1번 단계의 같은 PersonPath22 데이터와 pose 캐시를 사용하며, SegFormer는 학습 전 이미지별 semantic 캐시를 생성할 때만 사용합니다. 첫 실행에는 Hugging Face의 모델 가중치 다운로드가 필요합니다.
 

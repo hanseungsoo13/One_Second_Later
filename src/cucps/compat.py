@@ -69,3 +69,35 @@ def _install_numpy_detection_compatibility(evaluator_module):
         return legacy_metric(dataset, detections, *args, **kwargs)
 
     evaluator_module.detection_performance_calc = detection_performance_calc
+
+
+class _LegacyEmptyListCheckArray(np.ndarray):
+    """Preserve the legacy ``if detections != []`` check for NumPy arrays."""
+
+    def __ne__(self, other):
+        if isinstance(other, list) and not other:
+            return self.size > 0
+        return super().__ne__(other)
+
+
+def _install_numpy_search_compatibility(dataset_module):
+    """Adapt CUHK-SYSU search evaluation's legacy empty-list check to NumPy."""
+    dataset_class = dataset_module.CUHK_SYSU
+    if getattr(dataset_class, '_cucps_numpy_search_patched', False):
+        return
+
+    legacy_search = dataset_class.search_performance_calc
+
+    def search_performance_calc(gallery_set, probe_set, gallery_det, *args, **kwargs):
+        compatible_detections = [
+            detections.view(_LegacyEmptyListCheckArray)
+            if isinstance(detections, np.ndarray)
+            and not isinstance(detections, _LegacyEmptyListCheckArray)
+            else detections
+            for detections in gallery_det
+        ]
+        return legacy_search(
+            gallery_set, probe_set, compatible_detections, *args, **kwargs)
+
+    dataset_class.search_performance_calc = staticmethod(search_performance_calc)
+    dataset_class._cucps_numpy_search_patched = True

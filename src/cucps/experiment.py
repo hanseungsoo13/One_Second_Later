@@ -19,10 +19,11 @@ sys.path.insert(0, str(HERE / 'src'))
 
 from cucps.compat import (
     ModernMemoryLayer, _install_memory_compatibility,
-    _install_numpy_detection_compatibility, _load_prw_probes_utf8,
+    _install_numpy_detection_compatibility, _install_numpy_search_compatibility,
+    _load_prw_probes_utf8,
 )
 from integration.temporal import (
-    add_temporal_prior, next_frame_indices, build_temporal_graph,
+    add_temporal_prior, next_frame_indices, frame_number_gap, build_temporal_graph,
     refine_temporal_positives, frame_instance_ids,
     build_temporal_negative_rows, apply_temporal_negative_mask,
     refine_temporal_positives_1hop,
@@ -44,12 +45,14 @@ def _paths(cfg):
     for group, keys in {
         'cucps': ('repo',),
         'prw': ('root',),
+        'g2aps': ('root',),
+        'mot20': ('root',),
         'motion': ('repo', 'weights', 'checkpoint', 'pose_checkpoint', 'trajectory_checkpoint'),
         'temporal_prior': ('cache',),
         'training': ('output_root',),
     }.items():
         for key in keys:
-            if key not in cfg[group]:
+            if key not in cfg.get(group, {}):
                 continue
             path = Path(cfg[group][key]).expanduser()
             resolved[(group, key)] = (path if path.is_absolute() else base / path).resolve()
@@ -65,17 +68,52 @@ def _load_cucps(cfg):
     sys.path.insert(0, str(repo))
 
     import lib.datasets as datasets
-    from lib.datasets import PRW
+    from lib.datasets import CUHK_SYSU, PRW
     PRW.load_probes = _load_prw_probes_utf8
     import lib.datasets.prw as prw_module
     from lib.utils.transforms import get_transform
     prw_module.xrange = range
 
-    prw_root = paths[('prw', 'root')]
+    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
+    prw_root = paths.get(('prw', 'root'))
+    if dataset_name == 'G2APS':
+        _install_numpy_search_compatibility(datasets)
+        from cucps.g2aps import enable_truncated_image_recovery, make_g2aps_dataset
+        enable_truncated_image_recovery()
+        training_subset = cfg.get('training', {})
+        g2aps_class = make_g2aps_dataset(
+            CUHK_SYSU,
+            train_subset_fraction=float(training_subset.get('subset_fraction', 1.0)),
+            train_subset_seed=int(training_subset.get('subset_seed', 0)),
+        )
+        g2aps_root = paths[('g2aps', 'root')]
+    if dataset_name == 'MOT20':
+        from cucps.mot20 import make_mot20_dataset
+        mot20 = cfg['mot20']
+        mot20_class = make_mot20_dataset(
+            PRW, paths[('mot20', 'root')], mot20['train_sequences'],
+            mot20['holdout_sequences'])
 
     def configured_dataset(args, train=True):
-        if args.dataset != 'PRW':
-            raise ValueError('This experiment supports PRW only')
+        if args.dataset != dataset_name:
+            raise ValueError(f'Configured for {dataset_name}, received {args.dataset}')
+        if dataset_name == 'MOT20':
+            if train:
+                return mot20_class(
+                    str(paths[('mot20', 'root')]),
+                    get_transform(args.train.use_flipped), mode='train')
+            return (
+                mot20_class(str(paths[('mot20', 'root')]), get_transform(False), mode='test'),
+                mot20_class(str(paths[('mot20', 'root')]), get_transform(False), mode='probe'),
+            )
+        if dataset_name == 'G2APS':
+            if train:
+                return g2aps_class(
+                    str(g2aps_root), get_transform(args.train.use_flipped), mode='train')
+            return (
+                g2aps_class(str(g2aps_root), get_transform(False), mode='test'),
+                g2aps_class(str(g2aps_root), get_transform(False), mode='probe'),
+            )
         if train:
             return PRW(str(prw_root), get_transform(args.train.use_flipped), mode='train')
         return (
@@ -294,10 +332,11 @@ def _propagation_run_slug(predictor, experiment):
     return f'prw_{predictor}_{experiment}_{methods[experiment]}'
 
 
-def _legacy_run_slug(variant):
+def _legacy_run_slug(variant, dataset_name='PRW'):
     """Identify the existing CUCPS HNM-prior runs in saved artifact names."""
+    dataset_slug = 'g2aps' if dataset_name == 'G2APS' else 'prw'
     if variant == 'baseline':
-        return 'prw_cucps_baseline'
+        return f'{dataset_slug}_cucps_baseline'
     if variant == 'graph':
         return 'prw_e2c_temporal_graph'
     specification = resolve_cucps_variant(variant)
@@ -305,12 +344,20 @@ def _legacy_run_slug(variant):
              'full_bbox_c': 'e2c', 'full_bbox_pose1': 'osl_p1',
              'full_bbox_pose2': 'osl', 'full_bbox_pose_seg': 'osl_s',
              'osl_multi_horizon': 'osl_multi_horizon_2s',
+             'e2b_cumulative_trajectory': 'e2b_cumulative_trajectory_2s',
              'osl_cumulative_trajectory': 'osl_cumulative_trajectory_2s',
              'osl_s_cumulative_trajectory': 'osl_s_cumulative_trajectory_2s',
              'osl_cumulative_trajectory_s_b': 'osl_cumulative_trajectory_s_b_2s'}
     if variant in names:
-        return f'prw_{names[variant]}_temporal_hnm'
-    return f"prw_{names.get(specification.name, specification.name)}_temporal_hnm"
+        return f'{dataset_slug}_{names[variant]}_temporal_hnm'
+    return f"{dataset_slug}_{names.get(specification.name, specification.name)}_temporal_hnm"
+
+
+def _official_metrics_path(checkpoint, dataset_name):
+    """Return the sidecar used by the selected dataset's official search protocol."""
+    checkpoint = Path(checkpoint)
+    suffix = '-gallery-50.json' if dataset_name == 'G2APS' else '-regular.json'
+    return checkpoint.with_name(checkpoint.stem + suffix)
 
 
 def _motion_checkpoint_path(paths, variant, cfg):
@@ -410,6 +457,8 @@ def train_propagation(cfg, predictor, experiment):
         'temporal_propagation': cfg.get('temporal_propagation') if experiment != 'e0' else None,
         'requested_epochs': int(training['epochs']),
         'trainer_epoch_end_exclusive': int(args.train.epochs),
+        'train_image_count': len(train_loader.dataset),
+        'train_memory_instance_count': len(train_info[0]),
         'temporal_prior_cache': str(paths[('temporal_prior', 'cache')]) if experiment != 'e0' else None,
         'temporal_prior_weight': float(cfg['temporal_prior']['weight']) if experiment == 'e4' else 0.0,
         'temporal_weight': float(cfg['temporal_prior']['weight']) if experiment == 'e4' else 0.0,
@@ -506,22 +555,39 @@ def train(cfg, variant, experiment=None):
     # The upstream trainer references time.time() without importing time.
     trainer_module.time = time
     training = cfg['training']
-    checkpoint_prefix = _legacy_run_slug(variant)
+    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
+    if dataset_name == 'MOT20' and (variant not in ('baseline', 'osl') or experiment is not None):
+        raise ValueError('MOT20 currently supports the CUCPS baseline and OSL variants only')
+    if dataset_name == 'G2APS' and (variant not in ('baseline', 'osl') or experiment is not None):
+        raise ValueError('G2APS currently supports the CUCPS baseline and OSL variants only')
+    checkpoint_prefix = (f'mot20_cucps_{variant}' if dataset_name == 'MOT20'
+                         else _legacy_run_slug(variant, dataset_name))
+    subset_fraction = float(training.get('subset_fraction', 1.0))
+    subset_seed = int(training.get('subset_seed', 0))
+    if dataset_name == 'G2APS' and subset_fraction < 1:
+        checkpoint_prefix += f'_subset{int(round(100 * subset_fraction)):02d}pct'
     run_root = paths[('training', 'output_root')] / variant
     run_dir = run_root / datetime.now().strftime('%Y%m%d_%H%M%S')
     run_dir.mkdir(parents=True, exist_ok=False)
     cli = [
-        '--dataset', 'PRW', '--num_pids', str(training['num_pids']),
+        '--dataset', dataset_name, '--num_pids', str(training['num_pids']),
         '--num_cq_size', str(training['num_cq_size']),
         '--lr_decay_step', str(training['lr_decay_step']),
         '--batch_size', str(training['batch_size']), '--nw', str(training['workers']),
         '--epochs', str(_exclusive_epoch_end(training['epochs'])),
         '--path', str(run_dir), '--seed', str(training['seed']), '--device', cfg['runtime']['device'],
     ]
-    args = args_faster_rcnn().parse_args(cli, namespace=Nestedspace())
+    parser = args_faster_rcnn()
+    if dataset_name in ('MOT20', 'G2APS'):
+        # The upstream parser only permits the two identity counts used by
+        # PRW and CUHK-SYSU. Other datasets have their own training identity counts.
+        for action in parser._actions:
+            if action.dest in ('dataset', 'num_pids'):
+                action.choices = None
+    args = parser.parse_args(cli, namespace=Nestedspace())
     args.train.checkpoint_prefix = checkpoint_prefix
-    if args.dataset != 'PRW':
-        raise ValueError('Only PRW is supported')
+    if args.dataset != dataset_name:
+        raise ValueError(f'Expected dataset {dataset_name}, received {args.dataset}')
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     if torch.cuda.is_available():
@@ -533,13 +599,13 @@ def train(cfg, variant, experiment=None):
         torch.cuda.set_device(device)
 
     train_loader, train_info = datasets.get_data_loader(args, train=True)
-    print(f'PRW train images: {len(train_loader.dataset)}; memory instances: {len(train_info[0])}', flush=True)
+    print(f'{dataset_name} train images: {len(train_loader.dataset)}; memory instances: {len(train_info[0])}', flush=True)
     frame_pairs = next_frame_indices(train_loader.dataset.record)
-    frame_gaps = [
-        int(train_loader.dataset.record[next_index]['im_name'].rsplit('_', 1)[1][:-4])
-        - int(train_loader.dataset.record[source_index]['im_name'].rsplit('_', 1)[1][:-4])
+    frame_gaps = ([
+        frame_number_gap(train_loader.dataset.record[source_index],
+                         train_loader.dataset.record[next_index])
         for source_index, next_index in frame_pairs.items()
-    ]
+    ] if frame_pairs else [])
     if variant != 'baseline':
         prior_rows = prepare_temporal_prior(cfg, train_loader.dataset, device, paths, variant)
     else:
@@ -566,13 +632,26 @@ def train(cfg, variant, experiment=None):
     args.export_to_json(str(run_dir / 'args.json'))
     trajectory_variant = resolve_trajectory_variant(variant)
     metadata = {
+        'dataset': dataset_name,
+        'evaluation_protocol': ('G2APS official TestG50 (50 gallery images per query)'
+                                if dataset_name == 'G2APS' else None),
+        'train_sequences': cfg.get('mot20', {}).get('train_sequences'),
+        'holdout_sequences': cfg.get('mot20', {}).get('holdout_sequences'),
+        'sample_rate': ('1 FPS (frame 1, then each sequence frameRate)'
+                        if dataset_name == 'MOT20' else None),
         'variant': variant,
         'checkpoint_prefix': checkpoint_prefix,
+        'train_subset': (getattr(train_loader.dataset, 'train_subset_info', None)
+                         if dataset_name == 'G2APS' else None),
         'execution_host': os.uname().nodename,
         'cuda_visible_devices': os.environ.get('CUDA_VISIBLE_DEVICES'),
         'temporal_graph': cfg.get('temporal_graph') if variant == 'graph' else None,
         'requested_epochs': int(training['epochs']),
         'trainer_epoch_end_exclusive': int(args.train.epochs),
+        'train_image_count': len(train_loader.dataset),
+        'train_memory_instance_count': len(train_info[0]),
+        'train_subset_fraction': subset_fraction if dataset_name == 'G2APS' else None,
+        'train_subset_seed': subset_seed if dataset_name == 'G2APS' else None,
         'temporal_weight': float(cfg['temporal_prior']['weight']) if variant not in ('baseline', 'graph') else 0.0,
         'temporal_prior_cache': str(paths[('temporal_prior', 'cache')]) if variant != 'baseline' else None,
         'motion_checkpoint': _motion_checkpoint_path(paths, variant, cfg),
@@ -588,12 +667,14 @@ def train(cfg, variant, experiment=None):
         'pose_annotations_used': False,
         'prw_identity_labels_used_for_training': False,
         'next_frame_pairs': len(frame_pairs),
-        'frame_number_gap': {
+        'excluded_missing_train_images': getattr(
+            train_loader.dataset, 'excluded_missing_images', []),
+        'frame_number_gap': ({
             'min': int(min(frame_gaps)),
             'median': float(np.median(frame_gaps)),
             'p90': float(np.percentile(frame_gaps, 90)),
             'max': int(max(frame_gaps)),
-        },
+        } if frame_gaps else None),
     }
     (run_dir / 'experiment.json').write_text(json.dumps(metadata, indent=2) + '\n')
     print(f'variant={variant} output={run_dir} temporal_weight={metadata["temporal_weight"]}', flush=True)
@@ -614,7 +695,8 @@ def evaluate(cfg, checkpoint):
     new_args.test = Nestedspace()
     new_args.test.checkpoint_name = str(Path(checkpoint).resolve())
     result = official_test(new_args, get_model)
-    sidecar = Path(checkpoint).with_name(Path(checkpoint).name.replace('.pth', '-regular.json'))
+    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
+    sidecar = _official_metrics_path(checkpoint, dataset_name)
     if not sidecar.is_file():
         raise RuntimeError(f'Official CUCPS evaluation did not write {sidecar}; result={result}')
     print(f'OFFICIAL_EVALUATION_COMPLETE metrics={sidecar}', flush=True)
@@ -670,7 +752,7 @@ def main():
         sub = subparsers.add_parser(action)
         sub.add_argument('--config', required=True)
         if action == 'train':
-            sub.add_argument('--variant', required=True, choices=('baseline', 'temporal', 'pose_p1', 'pose_p2', 'graph', 'full_bbox_a', 'full_bbox_b', 'full_bbox_c', 'full_bbox_pose1', 'full_bbox_pose2', 'full_bbox_pose_seg', 'e2c', 'osl', 'osl_s', 'osl_multi_horizon', 'osl_cumulative_trajectory', 'osl_s_cumulative_trajectory', 'osl_cumulative_trajectory_s_b'))
+            sub.add_argument('--variant', required=True, choices=('baseline', 'temporal', 'pose_p1', 'pose_p2', 'graph', 'full_bbox_a', 'full_bbox_b', 'full_bbox_c', 'full_bbox_pose1', 'full_bbox_pose2', 'full_bbox_pose_seg', 'e2c', 'osl', 'osl_s', 'osl_multi_horizon', 'e2b_cumulative_trajectory', 'osl_cumulative_trajectory', 'osl_s_cumulative_trajectory', 'osl_cumulative_trajectory_s_b'))
             sub.add_argument('--experiment', choices=('e0', 'e1', 'e2', 'e3', 'e4'),
                              help='Run temporal propagation ablation for predictor e2c/osl/osl_s')
         else:

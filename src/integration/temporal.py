@@ -40,7 +40,25 @@ def add_temporal_prior(similarities, query_ids, prior_rows, weight):
 
 
 def next_frame_indices(records):
-    """Map each PRW train image to the next available image in its segment."""
+    """Map each train image to the next image in its PRW segment or MOT20 sequence."""
+    if records and all('sequence_id' in record and 'frame_number' in record
+                       for record in records):
+        groups = {}
+        for index, record in enumerate(records):
+            groups.setdefault(record['sequence_id'], []).append(
+                (int(record['frame_number']), index, int(record.get('frame_interval', 0))))
+        result = {}
+        for frames in groups.values():
+            frames.sort()
+            for (frame_a, index_a, interval), (frame_b, index_b, _) in zip(frames, frames[1:]):
+                if frame_a == frame_b:
+                    raise ValueError('Duplicate frame number within a MOT20 sequence')
+                # Skip gaps caused by sampled frames with no valid pedestrian annotations.
+                if interval and frame_b - frame_a != interval:
+                    continue
+                result[index_a] = index_b
+        return result
+
     groups = {}
     for index, record in enumerate(records):
         name = record['im_name']
@@ -57,6 +75,24 @@ def next_frame_indices(records):
                 raise ValueError('Duplicate frame number within a PRW segment')
             result[index_a] = index_b
     return result
+
+
+def frame_number_gap(source, destination):
+    """Return the frame-number gap for MOT20 metadata or a PRW image name."""
+    if 'frame_number' in source and 'frame_number' in destination:
+        if source.get('sequence_id') != destination.get('sequence_id'):
+            raise ValueError('Cannot compute a frame gap across sequences')
+        gap = int(destination['frame_number']) - int(source['frame_number'])
+    else:
+        source_match = _PRW_FRAME.fullmatch(source['im_name'])
+        destination_match = _PRW_FRAME.fullmatch(destination['im_name'])
+        if (not source_match or not destination_match or
+                source_match.group(1) != destination_match.group(1)):
+            raise ValueError('Cannot compute a frame gap for these image records')
+        gap = int(destination_match.group(2)) - int(source_match.group(2))
+    if gap <= 0:
+        raise ValueError('Frame gaps must be positive')
+    return gap
 
 
 def build_temporal_graph(prior_rows, memory, location_weight, min_appearance,

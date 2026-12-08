@@ -11,7 +11,7 @@ from PIL import Image
 from integration.location import location_scores
 from integration.motion_inputs import _motion_sample
 from integration.trajectory import horizon_probability
-from integration.temporal import next_frame_indices
+from integration.temporal import frame_number_gap, next_frame_indices
 from integration.variants import resolve_cucps_variant, resolve_trajectory_variant
 
 
@@ -30,12 +30,13 @@ def _cache_metadata(cfg, paths, dataset, variant='temporal'):
         f"{record['im_name']}|{np.asarray(record['boxes']).tolist()}|{record['cnt']}"
         for record in dataset.record
     )
+    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
     metadata = {
         'version': 4,
         'model_variant': specification.name,
         'experiment_variant': variant,
         'trajectory_task': trajectory_task,
-        'prw_root': str(paths[('prw', 'root')]),
+        f'{dataset_name.lower()}_root': str(paths[(dataset_name.lower(), 'root')]),
         'train_record_count': len(dataset.get_data_info()[0]),
         'train_layout_sha256': hashlib.sha256(layout.encode()).hexdigest(),
         'motion_checkpoint': str(checkpoint),
@@ -93,13 +94,12 @@ def prepare_temporal_prior(cfg, dataset, device, paths, variant='temporal', *,
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     records = dataset.record
     next_indices = next_frame_indices(records)
-    frame_gaps = [
-        int(records[next_index]['im_name'].rsplit('_', 1)[1][:-4])
-        - int(records[source_index]['im_name'].rsplit('_', 1)[1][:-4])
-        for source_index, next_index in next_indices.items()
-    ]
+    frame_gaps = [frame_number_gap(records[source_index], records[next_index])
+                  for source_index, next_index in next_indices.items()]
+    if not frame_gaps:
+        raise ValueError('No one-second adjacent-frame pairs are available for the temporal prior')
     print(
-        'PRW next-frame number gaps (min/median/p90/max):',
+        f'{cfg.get("dataset", {}).get("name", "PRW")} next-frame number gaps (min/median/p90/max):',
         min(frame_gaps), float(np.median(frame_gaps)), float(np.percentile(frame_gaps, 90)), max(frame_gaps),
         flush=True,
     )
@@ -157,7 +157,7 @@ def prepare_temporal_prior(cfg, dataset, device, paths, variant='temporal', *,
 
     for source_index, next_index in next_indices.items():
         source_record, next_record = records[source_index], records[next_index]
-        gap = int(next_record['im_name'].rsplit('_', 1)[1][:-4]) - int(source_record['im_name'].rsplit('_', 1)[1][:-4])
+        gap = frame_number_gap(source_record, next_record)
         if max_gap is not None and gap > int(max_gap):
             continue
         source_boxes = np.asarray(source_record['boxes'], dtype=np.float32).reshape(-1, 4)

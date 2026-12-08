@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from PIL import Image
 
+from cucps.compat import _install_numpy_search_compatibility
 from osl.cucps_temporal import add_temporal_prior, next_frame_indices
 from cucps.experiment import (
     _attach_temporal_prior, _resolve_device, _install_memory_compatibility,
@@ -44,9 +45,24 @@ class DetectionMetricCompatibilityTests(unittest.TestCase):
 
         evaluator = SimpleNamespace(detection_performance_calc=legacy_metric)
         _install_numpy_detection_compatibility(evaluator)
-        detections = [np.ones((2, 5)), np.empty((0, 5))]
+        detections = [np.ones((11, 5)), np.empty((0, 5))]
 
         self.assertEqual(evaluator.detection_performance_calc(None, detections), [True, False])
+
+    def test_search_metric_handles_numpy_detection_arrays_in_legacy_empty_check(self):
+        class Dataset:
+            @staticmethod
+            def search_performance_calc(gallery_set, probe_set, gallery_det):
+                return [bool(detection != []) for detection in gallery_det]
+
+        dataset_module = SimpleNamespace(CUHK_SYSU=Dataset)
+        _install_numpy_search_compatibility(dataset_module)
+        detections = [np.ones((2, 5)), np.empty((0, 5))]
+
+        self.assertEqual(
+            Dataset.search_performance_calc(None, None, detections),
+            [True, False],
+        )
 
 
 class ProbeLoaderCompatibilityTests(unittest.TestCase):

@@ -16,6 +16,7 @@ class CUCPSBOnlyTrajectoryVariantTests(unittest.TestCase):
         self.assertTrue(callable(resolve_trajectory_variant))
         expected = {
             'osl_multi_horizon': 'endpoint',
+            'e2b_cumulative_trajectory': 'trajectory',
             'osl_cumulative_trajectory': 'trajectory',
             'osl_s_cumulative_trajectory': 'trajectory',
             'osl_cumulative_trajectory_s_b': 'trajectory',
@@ -31,6 +32,7 @@ class CUCPSBOnlyTrajectoryVariantTests(unittest.TestCase):
     def test_all_registered_trajectory_variants_validate_task_and_checkpoint(self):
         variants = {
             'osl_multi_horizon': 'endpoint',
+            'e2b_cumulative_trajectory': 'trajectory',
             'osl_cumulative_trajectory': 'trajectory',
             'osl_s_cumulative_trajectory': 'trajectory',
             'osl_cumulative_trajectory_s_b': 'trajectory',
@@ -58,11 +60,23 @@ class CUCPSBOnlyTrajectoryVariantTests(unittest.TestCase):
     def test_all_trajectory_variants_select_trajectory_checkpoint(self):
         paths = {('motion', 'trajectory_checkpoint'): '/tmp/trajectory.pt'}
         for name in (
-            'osl_multi_horizon', 'osl_cumulative_trajectory',
+            'osl_multi_horizon', 'e2b_cumulative_trajectory', 'osl_cumulative_trajectory',
             'osl_s_cumulative_trajectory', 'osl_cumulative_trajectory_s_b',
         ):
             with self.subTest(name=name):
                 self.assertEqual(_motion_checkpoint_path(paths, name, {}), '/tmp/trajectory.pt')
+
+    def test_e2b_cumulative_uses_e2b_architecture_without_person_branch(self):
+        variant = resolve_cucps_variant('e2b_cumulative_trajectory')
+        self.assertEqual(variant.name, 'full_bbox_b')
+        self.assertTrue(variant.transformer)
+        self.assertFalse(variant.person_branch)
+        self.assertIsNone(variant.pose_fusion)
+        config = {'motion': {
+            'trajectory_checkpoint': '/tmp/e2b-cumulative-best.pt',
+            'trajectory_task': 'trajectory',
+        }}
+        self.assertEqual(validate_cucps_config(config, 'e2b_cumulative_trajectory'), variant)
 
     def test_resolves_to_pose_free_person_branch_and_requires_trajectory_checkpoint(self):
         variant = resolve_cucps_variant('osl_cumulative_trajectory_s_b')
