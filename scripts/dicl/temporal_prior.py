@@ -12,7 +12,7 @@ from scipy.io import loadmat
 from scipy.optimize import linear_sum_assignment
 
 
-_FRAME_RE = re.compile(r"^(c\d+s\d+)_(\d+)\.jpg$")
+_FRAME_RE = re.compile(r"^((?:c\d+s\d+)|(?:[DS]\d+_\d+))_(\d+)\.jpg$")
 _CACHE = {}
 
 
@@ -48,6 +48,32 @@ def _load_prw_records(prw_root):
     return records, hashlib.sha256(layout.encode('utf-8')).hexdigest()
 
 
+
+def _load_g2aps_records(annotation_path):
+    """Recreate the ordered CUCPS layout from prepared full-split boxes."""
+    with open(annotation_path, 'r') as stream:
+        payload = json.load(stream)
+    images = payload['images']
+    annotations = payload['annotations']
+    if [int(a['id']) for a in annotations] != list(range(len(annotations))):
+        raise ValueError('G2APS DICL annotation IDs must be contiguous and ordered')
+    grouped = {int(image['id']): [] for image in images}
+    for ann in annotations:
+        grouped[int(ann['image_id'])].append(ann)
+    records = []
+    for image in images:
+        items = grouped[int(image['id'])]
+        boxes, ids = [], []
+        for ann in items:
+            x, y, w, h = [int(v) for v in ann['bbox']]
+            boxes.append([x, y, x + w, y + h])
+            ids.append(int(ann['id']) + 1)
+        records.append({'name': image['file_name'],
+                        'boxes': np.asarray(boxes, dtype=np.int32).reshape(-1, 4), 'cnt': ids})
+    layout = '\n'.join('{}|{}|{}'.format(record['name'], record['boxes'].tolist(), record['cnt'])
+                       for record in records)
+    return records, hashlib.sha256(layout.encode('utf-8')).hexdigest()
+
 def _box_iou(boxes_a, boxes_b):
     left_top = np.maximum(boxes_a[:, None, :2], boxes_b[None, :, :2])
     right_bottom = np.minimum(boxes_a[:, None, 2:], boxes_b[None, :, 2:])
@@ -63,9 +89,10 @@ def _box_iou(boxes_a, boxes_b):
 
 def _load_cache(config):
     cache_path = os.path.realpath(config['cache_path'])
-    prw_root = os.path.realpath(config['prw_root'])
+    dataset = str(config.get('dataset', 'prw')).lower()
+    dataset_root = os.path.realpath(config['g2aps_root'] if dataset == 'g2aps' else config['prw_root'])
     annotation_path = os.path.realpath(config['annotation_file'])
-    key = (cache_path, prw_root, annotation_path)
+    key = (cache_path, dataset, dataset_root, annotation_path)
     if key in _CACHE:
         return _CACHE[key]
 
@@ -83,13 +110,20 @@ def _load_cache(config):
     if not np.all(np.isfinite(scores)) or np.any(scores < 0) or np.any(scores > 1):
         raise ValueError('Temporal-prior scores must be finite and in [0, 1]')
 
-    records, layout_hash = _load_prw_records(prw_root)
+    if dataset == 'g2aps':
+        if os.path.realpath(metadata.get('g2aps_root', '')) != dataset_root:
+            raise ValueError('Temporal-prior cache belongs to a different G2APS root')
+        records, layout_hash = _load_g2aps_records(annotation_path)
+    elif dataset == 'prw':
+        records, layout_hash = _load_prw_records(dataset_root)
+    else:
+        raise ValueError('Unsupported temporal-prior dataset: {}'.format(dataset))
     count = len(row_ptr) - 1
     if count != int(metadata.get('train_record_count', -1)) or count != sum(
             len(record['boxes']) for record in records):
-        raise ValueError('Temporal-prior row count does not match PRW train records')
+        raise ValueError('Temporal-prior row count does not match train records')
     if layout_hash != metadata.get('train_layout_sha256'):
-        raise ValueError('Temporal-prior cache was generated from a different PRW train layout')
+        raise ValueError('Temporal-prior cache was generated from a different train layout')
 
     with open(annotation_path, 'r') as stream:
         payload = json.load(stream)
@@ -114,7 +148,7 @@ def _load_cache(config):
         if len(candidates) != len(record['boxes']):
             raise ValueError('DICL and OSL annotation counts differ for {}'.format(record['name']))
         if record['name'] not in image_ids_by_name:
-            raise ValueError('DICL train JSON is missing PRW frame {}'.format(record['name']))
+            raise ValueError('DICL train JSON is missing frame {}'.format(record['name']))
         candidate_boxes = np.asarray([item[1] for item in candidates], dtype=np.float64)
         iou = _box_iou(np.asarray(record['boxes'], dtype=np.float64), candidate_boxes)
         source_indices, target_indices = linear_sum_assignment(1.0 - iou)
@@ -155,7 +189,7 @@ def _build_mutual_graph(prior_rows, features, frame_names, config):
             raise ValueError('Prior columns and scores do not align')
         source_match = _FRAME_RE.match(frame_names[source])
         if not source_match:
-            raise ValueError('Invalid PRW frame name: {}'.format(frame_names[source]))
+            raise ValueError('Invalid temporal frame name: {}'.format(frame_names[source]))
         kept = []
         for destination, score in zip(destinations, scores):
             destination = int(destination)
@@ -219,7 +253,7 @@ def _apply_direct_distance(distance, prior_rows, frame_names, config):
     for source, (destinations, scores) in enumerate(prior_rows):
         source_match = _FRAME_RE.match(frame_names[source])
         if not source_match:
-            raise ValueError('Invalid PRW frame name: {}'.format(frame_names[source]))
+            raise ValueError('Invalid temporal frame name: {}'.format(frame_names[source]))
         for destination, score in zip(destinations, scores):
             destination = int(destination)
             target_match = _FRAME_RE.match(frame_names[destination])

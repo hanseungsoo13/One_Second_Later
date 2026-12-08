@@ -14,7 +14,7 @@ from PIL import Image, ImageFile
 from scipy.io import loadmat
 import yaml
 
-from run import environment_python
+from run import environment_python, prepare_temporal_integration
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -130,8 +130,22 @@ def main():
     options = overrides(settings, output)
     python = environment_python('dicl')
     env = os.environ.copy()
-    env['PYTHONPATH'] = os.pathsep.join([str(dicl_root / 'mmcv'), str(dicl_root), env.get('PYTHONPATH', '')])
+    env['PYTHONPATH'] = os.pathsep.join([str(ROOT / 'scripts/dicl'), str(dicl_root / 'mmcv'),
+                                       str(dicl_root), env.get('PYTHONPATH', '')])
     if args.action == 'train':
+        if settings.get('temporal_prior', {}).get('enabled', False):
+            ann_file = Path(settings['annotation_dir']).expanduser().resolve() / 'train.json'
+            prior_env, prior_options = prepare_temporal_integration(
+                dicl_root, settings, Path(settings['g2aps_root']).expanduser().resolve(),
+                dataset='g2aps', annotation_file=ann_file)
+            from temporal_prior import _load_cache
+            prior = dict(settings['temporal_prior'])
+            prior.update({'dataset': 'g2aps', 'g2aps_root': str(Path(settings['g2aps_root']).expanduser().resolve()),
+                          'annotation_file': str(ann_file)})
+            _load_cache(prior)
+            print('G2APS OSL cache and annotation layout verified', flush=True)
+            options.extend(prior_options)
+            env = prior_env
         command = python + [str(dicl_root / 'tools/train.py'), str(config), '--cfg-options'] + options
         command += ['total_epochs={}'.format(settings['epochs'])]
         cwd = dicl_root

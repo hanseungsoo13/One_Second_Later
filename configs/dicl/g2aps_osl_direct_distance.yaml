@@ -1,0 +1,13 @@
+g2aps_root: /root/dataset/PersonSearch/G2APS/G2APS/G2APS
+dicl_root: external/DICL
+annotation_dir: outputs/dicl/g2aps/annotations
+output_root: outputs/dicl/g2aps-osl-direct-distance/runs
+epochs: 26
+samples_per_gpu: 4
+workers_per_gpu: 4
+temporal_prior:
+  enabled: true
+  cache_path: ../G2APS_cucps/cache/osl_prior.npz
+  method: direct_distance
+  lambda_osl: 0.03
+  max_frame_gap: 100000

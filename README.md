@@ -288,4 +288,4 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 `configs/` 최상위의 파일은 이전 실험 명령과 재현 이력을 위해 보관합니다. 일부에 서버 절대경로와 과거 결과 경로가 남아 있으므로 실행 전에 확인하세요. `configs/examples/`는 이전 공유용 예제 경로의 호환성을 위해 남겨두었습니다.
 
-DICL의 G2APS baseline 및 CUCPS와 같은 25% 분할 사용법은 [DICL G2APS 안내](docs/experiments/dicl-g2aps.md)를 참고하세요.
+DICL의 G2APS 전체 데이터 baseline 및 OSL direct distance 사용법은 [DICL G2APS 안내](docs/experiments/dicl-g2aps.md)를 참고하세요.

@@ -64,11 +64,16 @@ def environment_python(conda_env):
     return [conda_prefix(), 'run', '-n', conda_env, 'python']
 
 
-def prepare_temporal_integration(dicl_root, settings, prw_root):
+def prepare_temporal_integration(dicl_root, settings, prw_root, dataset="prw", annotation_file=None):
     """Apply the pinned DICL hook and return child env plus cfg overrides."""
     prior = settings.get('temporal_prior')
     if not prior or not prior.get('enabled', True):
-        return None, []
+        env = os.environ.copy()
+        paths = [str(ROOT / 'scripts' / 'dicl'), str(dicl_root / 'mmcv'), str(dicl_root)]
+        if env.get('PYTHONPATH'):
+            paths.append(env['PYTHONPATH'])
+        env['PYTHONPATH'] = os.pathsep.join(paths)
+        return env, []
 
     patch_path = ROOT / 'scripts' / 'dicl' / 'patches' / 'temporal-prior.patch'
     check = subprocess.run(['git', 'apply', '--check', str(patch_path)], cwd=dicl_root,
@@ -87,9 +92,9 @@ def prepare_temporal_integration(dicl_root, settings, prw_root):
     if not cache.is_file():
         raise ValueError('Temporal-prior cache does not exist: {}'.format(cache))
     values = dict(prior)
-    values.update({'enabled': True, 'cache_path': str(cache),
-                   'prw_root': str(prw_root),
-                   'annotation_file': str(dicl_root / 'demo' / 'anno' / 'prw' / 'train_pid.json')})
+    values.update({'enabled': True, 'cache_path': str(cache), 'dataset': dataset,
+                   dataset + '_root': str(prw_root),
+                   'annotation_file': str(annotation_file or (dicl_root / 'demo' / 'anno' / 'prw' / 'train_pid.json'))})
     overrides.extend('TEMPORAL_PRIOR.{}={}'.format(key, value)
                      for key, value in values.items())
 
