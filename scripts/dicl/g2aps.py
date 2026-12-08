@@ -104,7 +104,15 @@ def overrides(settings, output):
             raise ValueError('Missing annotation {}; run prepare first'.format(annotation))
         values += ['data.{}.ann_file={}'.format(split, annotation),
                    'data.{}.img_prefix={}'.format(split, image_root)]
-    values += ['data.test.proposal_file={}'.format(root / 'annotation/test/train_test/TestG50.mat'),
+    with (anns / 'train.json').open(encoding='utf-8') as stream:
+        train_annotations = json.load(stream)['annotations']
+    count = len(train_annotations)
+    if count != manifest.get('counts', {}).get('train', {}).get('annotations'):
+        raise ValueError('G2APS train annotation count does not match manifest; run prepare again')
+    if any(int(annotation['id']) != index for index, annotation in enumerate(train_annotations)):
+        raise ValueError('G2APS train annotation IDs must be contiguous and ordered')
+    values += ['model.roi_head.bbox_head.id_num={}'.format(count),
+               'data.test.proposal_file={}'.format(root / 'annotation/test/train_test/TestG50.mat'),
                'data_root={}'.format(root), 'work_dir={}'.format(output),
                'data.samples_per_gpu={}'.format(settings['samples_per_gpu']),
                'data.workers_per_gpu={}'.format(settings['workers_per_gpu'])]
