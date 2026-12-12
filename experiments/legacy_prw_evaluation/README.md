@@ -1,0 +1,9 @@
+# PRW next-available-frame evaluation
+
+Evaluates the existing PersonPath22 ground-view E2-A/B/C best checkpoints on the official PRW test-frame split. No PRW fine-tuning is performed. Pairs use the next available PRW frame by numeric order within each camera segment; both endpoints must be in the official test split. A positive, uniquely annotated person ID must be present in both frames. Unknown ID -2 and duplicate IDs in a frame are excluded. This is not an official PRW person-search or ReID protocol.
+
+Source frame number differences vary and actual elapsed times are unknown. Do not interpret these as a fixed one-second forecasting evaluation. Rows include `source_frame_gap`; `pair_summary.json` records counts. Bounding boxes are PRW's annotated boxes; the target is the future box bottom center. The checkpoint model was trained on PersonPath22 amodal boxes; this domain/annotation difference can affect comparisons. PRW test images may contain identities also present in PRW train, but the tested models were not trained on PRW.
+
+The JSONL is compatible with One_Second_Later's AnnotationDataset when FPS subsampling is disabled. `e2{a,b,c}_eval.yaml` specifies checkpoint, settings, and output; `evaluate.py` uses the existing Metrics and model definitions. A shared seeded selection of up to 12 camera-segment examples is saved for visual inspection, with a minimum current box height of 100 pixels and movement of 0.12 box heights. It is not representative of the full test distribution. `render_heatmaps.py` creates per-model heatmap overlays with the actual next image once all three evaluations finish. Each heatmap is normalized to its own maximum and cannot be used to compare confidence across models.
+
+Run evaluation commands from the repository root. Generate the untracked PRW test pairs with `python experiments/legacy_prw_evaluation/build_pairs.py` before evaluation; datasets and outputs are not included in Git.

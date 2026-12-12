@@ -135,7 +135,7 @@ PYTHONPATH=src conda run --no-capture-output -n flypose \
   --checkpoint /path/to/checkpoint.pth
 ```
 
-학습 산출물과 OSL prior cache는 `../G2APS_cucps/` 아래에 저장됩니다. 압축이 불완전해 빠진 train 이미지는 메모리 index를 다시 매겨 제외하고 실행 정보를 남기며, TestG50 query/gallery 이미지가 빠져 있으면 평가를 바꾸지 않도록 오류로 중단합니다.
+학습 산출물과 OSL prior cache는 `outputs/collected/G2APS_cucps/` 아래에 저장됩니다. 압축이 불완전해 빠진 train 이미지는 메모리 index를 다시 매겨 제외하고 실행 정보를 남기며, TestG50 query/gallery 이미지가 빠져 있으면 평가를 바꾸지 않도록 오류로 중단합니다.
 
 ## 1. PersonPath22 OSL 위치 예측 학습
 

@@ -1,0 +1,22 @@
+data:
+  root: experiments/legacy_prw_evaluation
+  val:
+  - PRW-test
+  size:
+  - 384
+  - 640
+model:
+  name: dinov3_vitb16
+  repo: external/dinov3
+  variant: e2b
+  weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
+evaluation:
+  batch_size: 4
+  workers: 4
+  person_crop:
+    size:
+    - 224
+    - 224
+    scale: 2.0
+  checkpoint: /root/workplace/assignment/principle_of_deeplearning/One_Second_Later/outputs/personpath22-ground-view-e2b-20261119-01/best.pt
+  output: outputs/collected/PRW_evaluation/results_20261123/e2b

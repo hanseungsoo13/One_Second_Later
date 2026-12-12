@@ -6,7 +6,7 @@ cucps:
   repo: external/CUCPS_official
 temporal_prior:
   weight: 0.05
-  cache: ../G2APS_cucps/cache/osl_prior.npz
+  cache: outputs/collected/G2APS_cucps/cache/osl_prior.npz
 motion:
   repo: external/dinov3
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
@@ -31,6 +31,6 @@ training:
   workers: 4
   seed: 0
   epochs: 25
-  output_root: ../G2APS_cucps/runs
+  output_root: outputs/collected/G2APS_cucps/runs
 runtime:
   device: cuda

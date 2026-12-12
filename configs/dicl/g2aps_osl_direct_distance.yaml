@@ -8,7 +8,7 @@ samples_per_gpu: 4
 workers_per_gpu: 4
 temporal_prior:
   enabled: true
-  cache_path: ../G2APS_cucps/cache/osl_prior.npz
+  cache_path: outputs/collected/G2APS_cucps/cache/osl_prior.npz
   method: direct_distance
   lambda_osl: 0.03
   max_frame_gap: 100000
