@@ -1,8 +1,12 @@
-# One Second Later: Training and Evaluation
+# One Second Later
+
+## Introduction
 
 This project trains One Second Later (OSL) on PersonPath22 to predict future pedestrian locations, then uses those predictions to train and evaluate CUCPS and DICL person search models on PRW and G2APS.
 
-Run all commands below from the `One_Second_Later` directory. Use the supplied datasets and checkpoints; dataset download instructions are not included. The supplied proposed-model checkpoints are in `outputs/checkpoints/official_proposed/`. Checkpoints, datasets, and external dependencies are not included in Git. A new training run is not guaranteed to reproduce the recorded metrics exactly, even with the same settings.
+![One Second Later overview](docs/osl-overview.png)
+
+Run commands from `One_Second_Later`. Use the supplied datasets and checkpoints; proposed-model checkpoints are in `outputs/checkpoints/official_proposed/`. Datasets, checkpoints, and external dependencies are not included in Git. Results from new training runs may vary.
 
 ## Environment setup
 
@@ -25,11 +29,11 @@ git -C external/dinov3 checkout 6876159a11b4df116f30f667f8c9888617df0751
 bash scripts/dicl/setup.sh
 ```
 
-If the external code already exists at these paths, check its version and environment instead of cloning it again. Obtain the DINOv3 ViT-B/16 weights separately and set `motion.weights` in the relevant YAML, or `model.weights` in the OSL training YAML. The DICL environment uses `environment-dicl.yml`. The complete fresh installation was not rerun when this document was updated. GPU ONNX Runtime pose inference also requires a compatible GPU provider in the environment.
+If the external code is already present, check its version instead of cloning it again. Obtain DINOv3 ViT-B/16 weights separately and set `motion.weights` in the relevant YAML, or `model.weights` in the OSL training YAML. GPU ONNX Runtime pose inference requires a compatible GPU provider. The full fresh installation has not been verified.
 
 ## Dataset preparation
 
-Arrange the supplied files as described below and set the actual root paths in the YAML files identified in each training and evaluation section. Replace `/path/to/...` with the supplied file locations.
+Prepare the supplied files below and set their paths in the YAML files used by each experiment. Replace `/path/to/...` with the actual locations.
 
 - **PRW:** A root containing `frames/`, `annotations/`, `frame_train.mat`, `frame_test.mat`, and `query_info.txt`. DICL also requires `train_pid.json` and `test_pid.json` in `external/DICL/demo/anno/prw/`. Run `python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW` to **validate** the dataset and annotation paths.
 - **G2APS:** A root containing `Image/SSM/` and `annotation/`. Generate the train/test annotations used by DICL with the `prepare` command in the G2APS DICL section below.
@@ -80,7 +84,7 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   --checkpoint outputs/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
 ```
 
-The recorded full-gallery results are mAP **40.87%**, Rank-1 **87.17%**, Rank-5 **93.44%**, and Rank-10 **94.75%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
+Recorded full-gallery results: mAP **40.87%**, Rank-1 **87.17%**, Rank-5 **93.44%**, Rank-10 **94.75%**.
 
 ## PRW: OSL-based DICL training and evaluation
 
@@ -120,7 +124,7 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_cucps_osl_epoch13/g2aps_cucps_osl_epoch13.pth
 ```
 
-The recorded G2APS **TestG50** results are mAP **15.44%**, Rank-1 **19.61%**, Rank-5 **40.64%**, and Rank-10 **50.35%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
+Recorded TestG50 results: mAP **15.44%**, Rank-1 **19.61%**, Rank-5 **40.64%**, Rank-10 **50.35%**.
 
 ## G2APS: OSL-based DICL training and evaluation
 
@@ -143,6 +147,10 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_dicl_osl_epoch25/g2aps_dicl_osl_epoch25.pth
 ```
 
-The recorded TestG50 results are mAP **17.51%**, Rank-1 **26.33%**, Rank-5 **42.40%**, and Rank-10 **51.77%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
+Recorded TestG50 results: mAP **17.51%**, Rank-1 **26.33%**, Rank-5 **42.40%**, Rank-10 **51.77%**.
 
-CUCPS evaluation requires `args.json` in the same directory as the checkpoint. Results are saved next to the checkpoint as `-regular.json` (PRW) or `-gallery-50.json` (G2APS). Evaluation is skipped if the result file already exists, so archive the existing result or copy the checkpoint and `args.json` together into a new directory before rerunning it. DICL evaluation results are saved in a new evaluation directory under the configured `output_root`. The commands above were not all rerun on a GPU during this README update.
+To evaluate a newly trained model, change `--checkpoint` to its checkpoint path. CUCPS requires `args.json` beside the checkpoint and saves results as `-regular.json` (PRW) or `-gallery-50.json` (G2APS). Existing results cause evaluation to be skipped; archive them or copy the checkpoint and `args.json` to a new directory before rerunning. DICL saves results in a new directory under `output_root`. The commands above have not all been rerun on a GPU.
+
+## Contact
+
+For questions about this project, please contact [hanseungsoo63@gmail.com](mailto:hanseungsoo63@gmail.com).
