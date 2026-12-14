@@ -1,12 +1,12 @@
-# One Second Later: 학습과 평가
+# One Second Later: Training and Evaluation
 
-이 프로젝트는 사람의 미래 위치를 예측하는 OSL(One Second Later)을 PersonPath22로 학습하고, 그 위치 정보를 활용해 PRW와 G2APS에서 CUCPS 및 DICL 사람 검색 모델을 학습·평가합니다.
+This project trains One Second Later (OSL) on PersonPath22 to predict future pedestrian locations, then uses those predictions to train and evaluate CUCPS and DICL person search models on PRW and G2APS.
 
-아래 명령은 모두 `One_Second_Later` 디렉터리에서 실행합니다. 데이터셋과 체크포인트는 제공받은 파일을 사용하며, 데이터 다운로드 절차는 포함하지 않습니다. 제공된 proposed 체크포인트는 `outputs/checkpoints/official_proposed/`에 있습니다. 체크포인트·데이터·외부 의존성은 Git에 포함되지 않습니다. 새 학습은 같은 설정이라도 기존 지표와 완전히 일치한다고 보장할 수 없습니다.
+Run all commands below from the `One_Second_Later` directory. Use the supplied datasets and checkpoints; dataset download instructions are not included. The supplied proposed-model checkpoints are in `outputs/checkpoints/official_proposed/`. Checkpoints, datasets, and external dependencies are not included in Git. A new training run is not guaranteed to reproduce the recorded metrics exactly, even with the same settings.
 
-## 실행 환경 준비
+## Environment setup
 
-Linux, NVIDIA GPU, CUDA 드라이버, Conda와 Git이 필요합니다. CUCPS와 OSL에는 Python 3.11의 `flypose` 환경을, DICL에는 별도의 `dicl` 환경을 사용합니다. 다음은 CUDA 12.4용 PyTorch 설치 예시입니다.
+You need Linux, an NVIDIA GPU, a CUDA driver, Conda, and Git. Use the Python 3.11 `flypose` environment for CUCPS and OSL, and a separate `dicl` environment for DICL. The following example installs PyTorch for CUDA 12.4.
 
 ```bash
 conda create -n flypose python=3.11 -y
@@ -14,28 +14,28 @@ conda activate flypose
 python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 python -m pip install -r requirements.txt onnxruntime
 
-# CUCPS와 DINOv3 코드 준비
+# Set up CUCPS and DINOv3
 mkdir -p external
 git clone https://github.com/VIP-Lab-UNIST/CUCPS_official.git external/CUCPS_official
 git -C external/CUCPS_official checkout d6f1cf2d727300f655bbb871e6c45f5eaf4e45fb
 git clone https://github.com/facebookresearch/dinov3.git external/dinov3
 git -C external/dinov3 checkout 6876159a11b4df116f30f667f8c9888617df0751
 
-# DICL 코드와 별도 Conda 환경 준비
+# Set up DICL and its separate Conda environment
 bash scripts/dicl/setup.sh
 ```
 
-이미 해당 경로에 외부 코드가 있다면 다시 clone하지 말고 버전과 환경을 확인하세요. DINOv3 ViT-B/16 가중치는 별도로 준비해 YAML의 `motion.weights` 또는 OSL 학습 YAML의 `model.weights`에 지정합니다. DICL 환경 생성은 `environment-dicl.yml`을 사용하며, 기존 환경을 포함한 전체 새 설치 과정은 이번 문서 수정에서 재실행하지 않았습니다. Pose 추론에서 GPU ONNX Runtime을 사용하려면 해당 환경에 호환되는 GPU provider도 필요합니다.
+If the external code already exists at these paths, check its version and environment instead of cloning it again. Obtain the DINOv3 ViT-B/16 weights separately and set `motion.weights` in the relevant YAML, or `model.weights` in the OSL training YAML. The DICL environment uses `environment-dicl.yml`. The complete fresh installation was not rerun when this document was updated. GPU ONNX Runtime pose inference also requires a compatible GPU provider in the environment.
 
-## 데이터셋 준비
+## Dataset preparation
 
-제공받은 파일을 아래와 같이 준비하고, 각 학습·평가 섹션에 적힌 YAML에서 실제 루트 경로를 지정합니다. 예시의 `/path/to/...`는 제공받은 위치로 바꾸세요.
+Arrange the supplied files as described below and set the actual root paths in the YAML files identified in each training and evaluation section. Replace `/path/to/...` with the supplied file locations.
 
-- **PRW:** `frames/`, `annotations/`, `frame_train.mat`, `frame_test.mat`, `query_info.txt`를 포함한 루트. DICL은 `external/DICL/demo/anno/prw/`의 `train_pid.json`, `test_pid.json`도 필요합니다. `python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW`는 이 데이터와 annotation 경로를 **검증**합니다.
-- **G2APS:** `Image/SSM/`과 `annotation/`이 들어 있는 루트. DICL에서 사용하는 train/test annotation은 아래 G2APS DICL 섹션의 `prepare` 명령으로 생성합니다.
-- **PersonPath22:** OSL을 직접 학습하려면 ground-view 데이터의 시퀀스별 이미지·`train.jsonl`·`val.jsonl` 및 `summary.json`과 원본 annotation이 필요합니다. OSL 학습 없이 제공된 체크포인트를 사용한다면 해당 체크포인트와 필요한 prior cache를 준비합니다.
+- **PRW:** A root containing `frames/`, `annotations/`, `frame_train.mat`, `frame_test.mat`, and `query_info.txt`. DICL also requires `train_pid.json` and `test_pid.json` in `external/DICL/demo/anno/prw/`. Run `python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW` to **validate** the dataset and annotation paths.
+- **G2APS:** A root containing `Image/SSM/` and `annotation/`. Generate the train/test annotations used by DICL with the `prepare` command in the G2APS DICL section below.
+- **PersonPath22:** To train OSL, provide the ground-view images for each sequence, `train.jsonl`, `val.jsonl`, `summary.json`, and the original annotations. To use a supplied checkpoint without training OSL, prepare that checkpoint and the required prior cache.
 
-제공받은 PersonPath22가 원본 영상과 amodal annotation이라면 다음 명령으로 ground-view 데이터와 cumulative trajectory 레이블을 생성합니다. 출력 디렉터리는 **아직 존재하지 않아야** 합니다. 이미 처리된 데이터가 제공되었다면 해당 생성 단계는 생략합니다.
+If the supplied PersonPath22 data consists of raw videos and amodal annotations, generate the ground-view data and cumulative trajectory labels with the commands below. The output directories **must not already exist**. Skip these steps if the processed data is supplied.
 
 ```bash
 conda activate flypose
@@ -49,9 +49,9 @@ python scripts/osl/build_trajectory2s.py \
   --output /path/to/PersonPath22_trajectory
 ```
 
-## OSL 학습
+## OSL training
 
-생성된 JSONL의 이미지 경로와 `summary.json`에 기록된 원본 annotation 경로는 실행 환경에서 읽을 수 있어야 합니다. OSL cumulative를 새로 학습하려면 `configs/personpath22_osl.yaml`의 `data.root`와 `model.weights`, `configs/personpath22_trajectory_cumulative_trajectory.yaml`의 `data.root`와 `model.weights`를 수정하고 pose cache 경로를 확인한 뒤 다음 명령을 실행합니다.
+The image paths in the generated JSONL files and the original annotation paths recorded in `summary.json` must be accessible in the execution environment. To train OSL cumulative, set `data.root` and `model.weights` in both `configs/personpath22_osl.yaml` and `configs/personpath22_trajectory_cumulative_trajectory.yaml`, check the pose cache path, and run:
 
 ```bash
 python scripts/osl/cache_pose.py --config configs/personpath22_osl.yaml --split train
@@ -60,89 +60,89 @@ CUDA_VISIBLE_DEVICES=0 python scripts/osl/train.py \
   --config configs/personpath22_trajectory_cumulative_trajectory.yaml
 ```
 
-생성된 OSL 체크포인트 경로는 아래 CUCPS 학습 설정의 `motion.trajectory_checkpoint`에 지정합니다. PRW DICL에 필요한 OSL-S prior cache는 별도로 제공받거나 해당 모델과 데이터에 맞게 준비해야 합니다. `CUDA_VISIBLE_DEVICES=0`은 사용 가능한 GPU 번호로 바꾸세요.
+Set `motion.trajectory_checkpoint` in the CUCPS training configurations below to the resulting OSL checkpoint. The OSL-S prior cache required for PRW DICL must be supplied separately or prepared for the corresponding model and dataset. Replace `CUDA_VISIBLE_DEVICES=0` with an available GPU number.
 
-## PRW OSL 기반 CUCPS 학습·평가
+## PRW: OSL-based CUCPS training and evaluation
 
-**설정:** `configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml`에서 `prw.root`를 제공받은 PRW 데이터셋 경로로 설정합니다. 학습하려면 `motion.trajectory_checkpoint`에 제공된 PersonPath OSL cumulative 체크포인트를, `motion.weights`에 DINOv3 가중치를 지정합니다. `temporal_prior.cache`와 `training.output_root`는 별도 출력 경로로 지정하고 `training.seed`, `training.epochs`를 확인합니다. 기존과 다른 데이터나 OSL 체크포인트를 사용하면 새 cache를 생성해야 합니다.
+**Configuration:** Set `prw.root` in `configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml` to the supplied PRW dataset path. For training, set `motion.trajectory_checkpoint` to the supplied PersonPath OSL cumulative checkpoint and `motion.weights` to the DINOv3 weights. Set separate output paths for `temporal_prior.cache` and `training.output_root`, and check `training.seed` and `training.epochs`. Generate a new cache if you use different data or an OSL checkpoint.
 
 ```bash
-# 학습: 새 run의 체크포인트는 YAML의 training.output_root 아래에 저장
+# Train: checkpoints are saved under training.output_root in the YAML
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/train.py \
   --config configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml \
   --variant osl_cumulative_trajectory
 
-# 제공된 18 epoch 체크포인트 평가
+# Evaluate the supplied 18-epoch checkpoint
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/evaluate.py \
   --config configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml \
   --checkpoint outputs/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
 ```
 
-기록된 전체 갤러리 평가 결과는 mAP **40.87%**, Rank-1 **87.17%**, Rank-5 **93.44%**, Rank-10 **94.75%**입니다. 새로 학습한 모델을 평가할 때는 `--checkpoint`를 해당 run의 체크포인트로 바꾸세요.
+The recorded full-gallery results are mAP **40.87%**, Rank-1 **87.17%**, Rank-5 **93.44%**, and Rank-10 **94.75%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
 
-## PRW OSL 기반 DICL 학습·평가
+## PRW: OSL-based DICL training and evaluation
 
-**설정:** 제공된 PRW 데이터셋 경로를 `configs/dicl/prw_osl_direct_distance.yaml`과 `configs/dicl/prw_osl_both.yaml`의 `prw_root`에 설정합니다. 두 YAML의 `temporal_prior.cache_path`에는 PRW와 해당 OSL-S 모델에 맞는 제공된 prior cache 경로를 지정합니다. DICL의 PRW annotation JSON과 `external/DICL`도 준비되어 있어야 합니다. 학습은 direct-distance 설정을 사용합니다.
+**Configuration:** Set `prw_root` in `configs/dicl/prw_osl_direct_distance.yaml` and `configs/dicl/prw_osl_both.yaml` to the supplied PRW dataset path. In both YAML files, set `temporal_prior.cache_path` to the supplied prior cache for PRW and the corresponding OSL-S model. The DICL PRW annotation JSON files and `external/DICL` must also be available. Training uses the direct-distance configuration.
 
 ```bash
-# PRW 데이터 및 DICL annotation 경로 확인
+# Check the PRW dataset and DICL annotation paths
 python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW
 
-# 학습
+# Train
 CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py train \
   --config configs/dicl/prw_osl_direct_distance.yaml
 
-# 제공된 25 epoch 체크포인트 평가
+# Evaluate the supplied 25-epoch checkpoint
 CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py evaluate \
   --config configs/dicl/prw_osl_both.yaml \
   --checkpoint outputs/checkpoints/official_proposed/prw_dicl_osl_epoch25/prw_dicl_osl_epoch25.pth
 ```
 
-평가에 `prw_osl_both.yaml`을 지정한 것은 제공 체크포인트의 **35.04% 평가 기록에 남은 설정**을 따르기 때문입니다. 기록된 결과는 mAP **35.04%**, Rank-1 **80.70%**, Rank-5 **90.37%**, Rank-10 **92.61%**입니다. 현재 보유한 prior cache가 당시 cache와 동일한지는 검증되지 않았습니다. 새로 학습한 체크포인트를 평가할 때는 학습 설정과 체크포인트 경로를 확인하세요.
+Evaluation uses `prw_osl_both.yaml` to match the **configuration recorded for the supplied checkpoint’s 35.04% result**. The recorded results are mAP **35.04%**, Rank-1 **80.70%**, Rank-5 **90.37%**, and Rank-10 **92.61%**. It has not been verified whether the currently available prior cache is identical to the one used for that result. When evaluating a newly trained checkpoint, check the training configuration and checkpoint path.
 
-## G2APS OSL 기반 CUCPS 학습·평가
+## G2APS: OSL-based CUCPS training and evaluation
 
-**설정:** `configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml`의 `g2aps.root`에 `Image/SSM/`과 `annotation/`이 있는 G2APS 루트를 지정합니다. 학습하려면 `motion.trajectory_checkpoint`와 `motion.weights`에 각각 제공된 PersonPath OSL cumulative 체크포인트와 DINOv3 가중치를 지정합니다. `temporal_prior.cache`, `training.output_root`, `training.seed`, `training.epochs`도 확인하세요.
+**Configuration:** Set `g2aps.root` in `configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml` to the G2APS root containing `Image/SSM/` and `annotation/`. For training, set `motion.trajectory_checkpoint` and `motion.weights` to the supplied PersonPath OSL cumulative checkpoint and DINOv3 weights, respectively. Also check `temporal_prior.cache`, `training.output_root`, `training.seed`, and `training.epochs`.
 
 ```bash
-# 학습: 필요한 prior cache가 없으면 생성
+# Train: the required prior cache is generated if it does not exist
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/train.py \
   --config configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml \
   --variant osl_cumulative_trajectory
 
-# 제공된 13 epoch 체크포인트 평가
+# Evaluate the supplied 13-epoch checkpoint
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/evaluate.py \
   --config configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_cucps_osl_epoch13/g2aps_cucps_osl_epoch13.pth
 ```
 
-G2APS **TestG50** 평가 기록은 mAP **15.44%**, Rank-1 **19.61%**, Rank-5 **40.64%**, Rank-10 **50.35%**입니다. 새로 학습한 모델을 평가할 때는 `--checkpoint`를 해당 run의 체크포인트로 바꾸세요.
+The recorded G2APS **TestG50** results are mAP **15.44%**, Rank-1 **19.61%**, Rank-5 **40.64%**, and Rank-10 **50.35%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
 
-## G2APS OSL 기반 DICL 학습·평가
+## G2APS: OSL-based DICL training and evaluation
 
-**설정:** `configs/dicl/g2aps.yaml`과 `configs/dicl/g2aps_osl_cumulative_direct_distance.yaml`의 `g2aps_root`에 같은 G2APS 루트를 지정합니다. 두 YAML의 `annotation_dir`도 같아야 합니다. 학습 설정의 `temporal_prior.cache_path`에는 위 G2APS CUCPS 학습에서 생성했거나 제공받은 같은 데이터·모델용 cumulative prior cache를 지정합니다. 새 실험에는 `output_root`를 확인하세요.
+**Configuration:** Set `g2aps_root` in `configs/dicl/g2aps.yaml` and `configs/dicl/g2aps_osl_cumulative_direct_distance.yaml` to the same G2APS root. The `annotation_dir` values must also match. Set `temporal_prior.cache_path` in the training configuration to the supplied cumulative prior cache, or the cache generated during G2APS CUCPS training above, for the same data and model. Check `output_root` for a new experiment.
 
 ```bash
-# G2APS annotation 준비
+# Prepare G2APS annotations
 conda run --no-capture-output -n dicl python scripts/dicl/g2aps.py prepare \
   --config configs/dicl/g2aps.yaml
 
-# 학습
+# Train
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
   python -u scripts/dicl/g2aps.py train \
   --config configs/dicl/g2aps_osl_cumulative_direct_distance.yaml
 
-# 제공된 25 epoch 체크포인트를 TestG50으로 평가
+# Evaluate the supplied 25-epoch checkpoint on TestG50
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
   python -u scripts/dicl/g2aps.py evaluate \
   --config configs/dicl/g2aps.yaml \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_dicl_osl_epoch25/g2aps_dicl_osl_epoch25.pth
 ```
 
-기록된 TestG50 평가 결과는 mAP **17.51%**, Rank-1 **26.33%**, Rank-5 **42.40%**, Rank-10 **51.77%**입니다. 새로 학습한 모델을 평가할 때는 `--checkpoint`를 해당 run의 체크포인트로 바꾸세요.
+The recorded TestG50 results are mAP **17.51%**, Rank-1 **26.33%**, Rank-5 **42.40%**, and Rank-10 **51.77%**. To evaluate a newly trained model, set `--checkpoint` to that run’s checkpoint.
 
-CUCPS 평가에는 체크포인트와 같은 폴더의 `args.json`이 필요하며, 결과는 체크포인트 옆에 `-regular.json`(PRW) 또는 `-gallery-50.json`(G2APS)으로 저장됩니다. 결과 파일이 이미 있으면 평가를 건너뛰므로 재평가 시 기존 결과를 보관하거나 체크포인트와 `args.json`을 새 폴더에 함께 복사하세요. DICL 평가 결과는 설정된 `output_root` 아래의 새 평가 폴더에 저장됩니다. 위 명령 전체는 이번 README 정리에서 GPU로 재실행하지 않았습니다.
+CUCPS evaluation requires `args.json` in the same directory as the checkpoint. Results are saved next to the checkpoint as `-regular.json` (PRW) or `-gallery-50.json` (G2APS). Evaluation is skipped if the result file already exists, so archive the existing result or copy the checkpoint and `args.json` together into a new directory before rerunning it. DICL evaluation results are saved in a new evaluation directory under the configured `output_root`. The commands above were not all rerun on a GPU during this README update.
