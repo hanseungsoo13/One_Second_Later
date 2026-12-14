@@ -542,7 +542,21 @@ def train_propagation(cfg, predictor, experiment):
     print(f'TRAINING_COMPLETE output={run_dir}', flush=True)
 
 
+def _validate_dataset_variant(dataset_name, variant, experiment=None):
+    """Reject combinations that do not have a dataset-specific training path."""
+    if dataset_name == 'MOT20' and (variant not in ('baseline', 'osl') or experiment is not None):
+        raise ValueError('MOT20 currently supports the CUCPS baseline and OSL variants only')
+    if dataset_name == 'G2APS' and (
+            variant not in ('baseline', 'osl', 'osl_cumulative_trajectory')
+            or experiment is not None):
+        raise ValueError(
+            'G2APS currently supports the CUCPS baseline, OSL, and OSL cumulative trajectory variants only'
+        )
+
+
 def train(cfg, variant, experiment=None):
+    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
+    _validate_dataset_variant(dataset_name, variant, experiment)
     if experiment is not None:
         return train_propagation(cfg, variant, experiment)
     specification = validate_cucps_config(cfg, variant)
@@ -555,11 +569,6 @@ def train(cfg, variant, experiment=None):
     # The upstream trainer references time.time() without importing time.
     trainer_module.time = time
     training = cfg['training']
-    dataset_name = cfg.get('dataset', {}).get('name', 'PRW')
-    if dataset_name == 'MOT20' and (variant not in ('baseline', 'osl') or experiment is not None):
-        raise ValueError('MOT20 currently supports the CUCPS baseline and OSL variants only')
-    if dataset_name == 'G2APS' and (variant not in ('baseline', 'osl') or experiment is not None):
-        raise ValueError('G2APS currently supports the CUCPS baseline and OSL variants only')
     checkpoint_prefix = (f'mot20_cucps_{variant}' if dataset_name == 'MOT20'
                          else _legacy_run_slug(variant, dataset_name))
     subset_fraction = float(training.get('subset_fraction', 1.0))

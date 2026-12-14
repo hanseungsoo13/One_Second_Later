@@ -12,7 +12,12 @@ from cucps.g2aps import (
     parse_g2aps_image_name,
     select_contiguous_g2aps_train_images,
 )
-from cucps.experiment import _legacy_run_slug, _official_metrics_path, _paths
+from cucps.experiment import (
+    _legacy_run_slug,
+    _official_metrics_path,
+    _paths,
+    _validate_dataset_variant,
+)
 from integration.temporal import next_frame_indices
 
 
@@ -106,6 +111,10 @@ class G2APSDatasetTests(unittest.TestCase):
         self.assertEqual(_legacy_run_slug('baseline', 'G2APS'), 'g2aps_cucps_baseline')
         self.assertEqual(_legacy_run_slug('osl', 'G2APS'), 'g2aps_osl_temporal_hnm')
         self.assertEqual(
+            _legacy_run_slug('osl_cumulative_trajectory', 'G2APS'),
+            'g2aps_osl_cumulative_trajectory_2s_temporal_hnm',
+        )
+        self.assertEqual(
             _official_metrics_path('/tmp/run/checkpoint_epoch_25.pth', 'G2APS'),
             Path('/tmp/run/checkpoint_epoch_25-gallery-50.json'),
         )
@@ -113,6 +122,14 @@ class G2APSDatasetTests(unittest.TestCase):
             _official_metrics_path('/tmp/run/checkpoint_epoch_25.pth', 'PRW'),
             Path('/tmp/run/checkpoint_epoch_25-regular.json'),
         )
+
+    def test_g2aps_accepts_cumulative_osl_but_rejects_unimplemented_variants(self):
+        self.assertIsNone(_validate_dataset_variant(
+            'G2APS', 'osl_cumulative_trajectory', None))
+        with self.assertRaisesRegex(ValueError, 'G2APS'):
+            _validate_dataset_variant('G2APS', 'e2c', None)
+        with self.assertRaisesRegex(ValueError, 'G2APS'):
+            _validate_dataset_variant('G2APS', 'osl_cumulative_trajectory', 'e2')
 
     def test_paths_resolves_g2aps_root(self):
         paths = _paths({
