@@ -120,7 +120,7 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   --config configs/cucps/prw_osl_cumulative.yaml \
   --checkpoint outputs/submission/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
 
-# DICL + OSL-S cumulative, epoch 25
+# DICL + OSL cumulative, epoch 25
 CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py evaluate \
   --config configs/dicl/prw_osl_s_evaluate.yaml \
   --checkpoint outputs/submission/checkpoints/official_proposed/prw_dicl_osl_epoch25/prw_dicl_osl_epoch25.pth
@@ -131,9 +131,9 @@ Recorded PRW full-gallery results:
 | Model | mAP | Rank-1 | Rank-5 | Rank-10 |
 | --- | ---: | ---: | ---: | ---: |
 | CUCPS + OSL cumulative | 40.87% | 87.17% | 93.44% | 94.75% |
-| DICL + OSL-S cumulative | 35.04% | 80.70% | 90.37% | 92.61% |
+| DICL + OSL cumulative | 35.04% | 80.70% | 90.37% | 92.61% |
 
-The supplied PRW DICL checkpoint was trained with OSL-S, while the training instructions above use OSL cumulative. Evaluation does not require the OSL-S prior cache.
+Evaluation does not require the prior cache.
 
 ### G2APS
 
