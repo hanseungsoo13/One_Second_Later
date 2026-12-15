@@ -57,14 +57,24 @@ python scripts/osl/build_trajectory2s.py \
 
 Set the dataset and DINOv3 weights paths in the configurations below. Generated caches are saved under `outputs/cache/`, and training runs under `outputs/runs/`. Train OSL cumulative on PersonPath22, then train CUCPS or DICL on PRW or G2APS. Use an available GPU number in place of `0`.
 
+Download the **DINOv3 ViT-B/16 LVD-1689M** pretrained weights from [Meta's official DINOv3 downloads](https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/). Request access and use the download URL supplied by Meta to obtain `dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth`. Set `model.weights` in `configs/osl/personpath_osl_cumulative.yaml` and `motion.weights` in the CUCPS training YAMLs to the downloaded file. The PyTorch Hub `.pth` weights are required.
+
 ### OSL cumulative on PersonPath22
 
 Set the ground-view data path in `configs/osl/personpath_pose_cache.yaml` and the trajectory data path and DINOv3 weights in `configs/osl/personpath_osl_cumulative.yaml`. Check that their pose cache paths match.
+
+#### Generate pose caches
 
 ```bash
 conda activate one-second-later
 python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split train
 python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split val
+```
+
+#### Train OSL
+
+```bash
+conda activate one-second-later
 CUDA_VISIBLE_DEVICES=0 python scripts/osl/train.py \
   --config configs/osl/personpath_osl_cumulative.yaml
 ```
