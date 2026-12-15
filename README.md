@@ -85,7 +85,7 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
 # DICL + OSL cumulative
 python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW
 CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py train \
-  --config configs/dicl/prw_osl_s_train.yaml
+  --config configs/dicl/prw_osl_train.yaml
 ```
 
 ### G2APS
