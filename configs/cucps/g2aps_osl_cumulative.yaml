@@ -6,12 +6,16 @@ cucps:
   repo: external/CUCPS_official
 temporal_prior:
   weight: 0.05
-  cache: outputs/collected/G2APS_cucps_subset25/cache/osl_prior.npz
+  cache: outputs/collected/G2APS_cucps_cumulative/cache/osl_cumulative_trajectory.npz
+  horizon_policy:
+    short_max_gap: 25
+    long_min_gap: 50
 motion:
   repo: external/dinov3
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
   name: dinov3_vitb16
-  pose_checkpoint: outputs/personpath22-osl/run-01/best.pt
+  trajectory_checkpoint: outputs/checkpoints/official_predictors/osl_cumulative.pt
+  trajectory_task: trajectory
   size: [384, 640]
   batch_size: 4
   heatmap_radius_cells: 1
@@ -31,8 +35,6 @@ training:
   workers: 4
   seed: 0
   epochs: 25
-  subset_fraction: 0.25
-  subset_seed: 17
-  output_root: outputs/collected/G2APS_cucps_subset25/runs
+  output_root: outputs/collected/G2APS_cucps_cumulative/runs
 runtime:
   device: cuda

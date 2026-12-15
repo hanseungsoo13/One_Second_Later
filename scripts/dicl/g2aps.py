@@ -122,7 +122,7 @@ def overrides(settings, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('prepare', 'train', 'evaluate'))
-    parser.add_argument('--config', default=str(ROOT / 'configs/dicl/g2aps.yaml'))
+    parser.add_argument('--config', default=str(ROOT / 'configs/dicl/g2aps_evaluate.yaml'))
     parser.add_argument('--checkpoint')
     args = parser.parse_args()
     with open(args.config) as f:

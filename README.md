@@ -53,103 +53,112 @@ python scripts/osl/build_trajectory2s.py \
   --output /path/to/PersonPath22_trajectory
 ```
 
-## OSL training
+## Training
 
-The image paths in the generated JSONL files and the original annotation paths recorded in `summary.json` must be accessible in the execution environment. To train OSL cumulative, set `data.root` and `model.weights` in both `configs/personpath22_osl.yaml` and `configs/personpath22_trajectory_cumulative_trajectory.yaml`, check the pose cache path, and run:
+Set the dataset, weights, checkpoint, cache, and output paths in the configurations below. Train OSL cumulative on PersonPath22, then train CUCPS or DICL on PRW or G2APS. Use an available GPU number in place of `0`.
+
+### OSL cumulative on PersonPath22
+
+Set the ground-view data path in `configs/osl/personpath_pose_cache.yaml` and the trajectory data path and DINOv3 weights in `configs/osl/personpath_osl_cumulative.yaml`. Check that their pose cache paths match.
 
 ```bash
-python scripts/osl/cache_pose.py --config configs/personpath22_osl.yaml --split train
-python scripts/osl/cache_pose.py --config configs/personpath22_osl.yaml --split val
+conda activate flypose
+python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split train
+python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split val
 CUDA_VISIBLE_DEVICES=0 python scripts/osl/train.py \
-  --config configs/personpath22_trajectory_cumulative_trajectory.yaml
+  --config configs/osl/personpath_osl_cumulative.yaml
 ```
 
-Set `motion.trajectory_checkpoint` in the CUCPS training configurations below to the resulting OSL checkpoint. The OSL-S prior cache required for PRW DICL must be supplied separately or prepared for the corresponding model and dataset. Replace `CUDA_VISIBLE_DEVICES=0` with an available GPU number.
+Alternatively, use the supplied OSL cumulative checkpoint at `outputs/checkpoints/official_predictors/osl_cumulative.pt`.
 
-## PRW: OSL-based CUCPS training and evaluation
+### PRW
 
-**Configuration:** Set `prw.root` in `configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml` to the supplied PRW dataset path. For training, set `motion.trajectory_checkpoint` to the supplied PersonPath OSL cumulative checkpoint and `motion.weights` to the DINOv3 weights. Set separate output paths for `temporal_prior.cache` and `training.output_root`, and check `training.seed` and `training.epochs`. Generate a new cache if you use different data or an OSL checkpoint.
+Set `prw.root`, `motion.weights`, and `motion.trajectory_checkpoint` in the CUCPS configuration. Set `prw_root` in the DICL configuration and set its `temporal_prior.cache_path` to the CUCPS configuration's `temporal_prior.cache` to use the same OSL cumulative predictions. The DICL PRW annotation JSON files must also be available.
 
 ```bash
-# Train: checkpoints are saved under training.output_root in the YAML
+# CUCPS + OSL cumulative
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/train.py \
-  --config configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml \
+  --config configs/cucps/prw_osl_cumulative.yaml \
   --variant osl_cumulative_trajectory
 
-# Evaluate the supplied 18-epoch checkpoint
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
-  python -u scripts/cucps/evaluate.py \
-  --config configs/experiments/prw_osl_seed0_second20_gpu9_20261214.yaml \
-  --checkpoint outputs/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
+# DICL + OSL cumulative
+python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW
+CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py train \
+  --config configs/dicl/prw_osl_s_train.yaml
 ```
 
-Recorded full-gallery results: mAP **40.87%**, Rank-1 **87.17%**, Rank-5 **93.44%**, Rank-10 **94.75%**.
+### G2APS
 
-## PRW: OSL-based DICL training and evaluation
-
-**Configuration:** Set `prw_root` in `configs/dicl/prw_osl_direct_distance.yaml` and `configs/dicl/prw_osl_both.yaml` to the supplied PRW dataset path. In both YAML files, set `temporal_prior.cache_path` to the supplied prior cache for PRW and the corresponding OSL-S model. The DICL PRW annotation JSON files and `external/DICL` must also be available. Training uses the direct-distance configuration.
+Set `g2aps.root`, `motion.weights`, and `motion.trajectory_checkpoint` in the CUCPS configuration. Set `g2aps_root` and the same `annotation_dir` in both DICL configurations. Set the DICL training configuration's `temporal_prior.cache_path` to the CUCPS configuration's `temporal_prior.cache`.
 
 ```bash
-# Check the PRW dataset and DICL annotation paths
-python scripts/dicl/prepare_prw.py --prw-root /path/to/PRW
+# CUCPS + OSL cumulative
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+  python -u scripts/cucps/train.py \
+  --config configs/cucps/g2aps_osl_cumulative.yaml \
+  --variant osl_cumulative_trajectory
 
-# Train
-CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py train \
-  --config configs/dicl/prw_osl_direct_distance.yaml
+# DICL + OSL cumulative
+conda run --no-capture-output -n dicl python scripts/dicl/g2aps.py prepare \
+  --config configs/dicl/g2aps_evaluate.yaml
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
+  python -u scripts/dicl/g2aps.py train \
+  --config configs/dicl/g2aps_osl_train.yaml
+```
 
-# Evaluate the supplied 25-epoch checkpoint
+## Evaluation
+
+Set the dataset paths in each configuration and evaluate the supplied checkpoints below. The PRW DICL evaluation configuration also requires its OSL-S prior cache. These checkpoints and required data are supplied separately from Git.
+
+### PRW
+
+```bash
+# CUCPS + OSL cumulative, epoch 18
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+  python -u scripts/cucps/evaluate.py \
+  --config configs/cucps/prw_osl_cumulative.yaml \
+  --checkpoint outputs/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
+
+# DICL + OSL-S cumulative, epoch 25
 CUDA_VISIBLE_DEVICES=0 python scripts/dicl/run.py evaluate \
-  --config configs/dicl/prw_osl_both.yaml \
+  --config configs/dicl/prw_osl_s_evaluate.yaml \
   --checkpoint outputs/checkpoints/official_proposed/prw_dicl_osl_epoch25/prw_dicl_osl_epoch25.pth
 ```
 
-Evaluation uses `prw_osl_both.yaml` to match the **configuration recorded for the supplied checkpoint’s 35.04% result**. The recorded results are mAP **35.04%**, Rank-1 **80.70%**, Rank-5 **90.37%**, and Rank-10 **92.61%**. It has not been verified whether the currently available prior cache is identical to the one used for that result. When evaluating a newly trained checkpoint, check the training configuration and checkpoint path.
+Recorded PRW full-gallery results:
 
-## G2APS: OSL-based CUCPS training and evaluation
+| Model | mAP | Rank-1 | Rank-5 | Rank-10 |
+| --- | ---: | ---: | ---: | ---: |
+| CUCPS + OSL cumulative | 40.87% | 87.17% | 93.44% | 94.75% |
+| DICL + OSL-S cumulative | 35.04% | 80.70% | 90.37% | 92.61% |
 
-**Configuration:** Set `g2aps.root` in `configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml` to the G2APS root containing `Image/SSM/` and `annotation/`. For training, set `motion.trajectory_checkpoint` and `motion.weights` to the supplied PersonPath OSL cumulative checkpoint and DINOv3 weights, respectively. Also check `temporal_prior.cache`, `training.output_root`, `training.seed`, and `training.epochs`.
+The supplied PRW DICL checkpoint was trained with OSL-S, while the training instructions above use OSL cumulative. The currently available OSL-S prior cache has not been verified to be identical to the cache used in the recorded evaluation.
+
+### G2APS
 
 ```bash
-# Train: the required prior cache is generated if it does not exist
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
-  python -u scripts/cucps/train.py \
-  --config configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml \
-  --variant osl_cumulative_trajectory
-
-# Evaluate the supplied 13-epoch checkpoint
+# CUCPS + OSL cumulative, epoch 13
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
   python -u scripts/cucps/evaluate.py \
-  --config configs/cucps_temporal_g2aps_osl_cumulative_trajectory.yaml \
+  --config configs/cucps/g2aps_osl_cumulative.yaml \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_cucps_osl_epoch13/g2aps_cucps_osl_epoch13.pth
-```
 
-Recorded TestG50 results: mAP **15.44%**, Rank-1 **19.61%**, Rank-5 **40.64%**, Rank-10 **50.35%**.
-
-## G2APS: OSL-based DICL training and evaluation
-
-**Configuration:** Set `g2aps_root` in `configs/dicl/g2aps.yaml` and `configs/dicl/g2aps_osl_cumulative_direct_distance.yaml` to the same G2APS root. The `annotation_dir` values must also match. Set `temporal_prior.cache_path` in the training configuration to the supplied cumulative prior cache, or the cache generated during G2APS CUCPS training above, for the same data and model. Check `output_root` for a new experiment.
-
-```bash
-# Prepare G2APS annotations
-conda run --no-capture-output -n dicl python scripts/dicl/g2aps.py prepare \
-  --config configs/dicl/g2aps.yaml
-
-# Train
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
-  python -u scripts/dicl/g2aps.py train \
-  --config configs/dicl/g2aps_osl_cumulative_direct_distance.yaml
-
-# Evaluate the supplied 25-epoch checkpoint on TestG50
+# DICL + OSL cumulative, epoch 25
 CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
   python -u scripts/dicl/g2aps.py evaluate \
-  --config configs/dicl/g2aps.yaml \
+  --config configs/dicl/g2aps_evaluate.yaml \
   --checkpoint outputs/checkpoints/official_proposed/g2aps_dicl_osl_epoch25/g2aps_dicl_osl_epoch25.pth
 ```
 
-Recorded TestG50 results: mAP **17.51%**, Rank-1 **26.33%**, Rank-5 **42.40%**, Rank-10 **51.77%**.
+Recorded G2APS TestG50 results:
 
-To evaluate a newly trained model, change `--checkpoint` to its checkpoint path. CUCPS requires `args.json` beside the checkpoint and saves results as `-regular.json` (PRW) or `-gallery-50.json` (G2APS). Existing results cause evaluation to be skipped; archive them or copy the checkpoint and `args.json` to a new directory before rerunning. DICL saves results in a new directory under `output_root`. The commands above have not all been rerun on a GPU.
+| Model | mAP | Rank-1 | Rank-5 | Rank-10 |
+| --- | ---: | ---: | ---: | ---: |
+| CUCPS + OSL cumulative | 15.44% | 19.61% | 40.64% | 50.35% |
+| DICL + OSL cumulative | 17.51% | 26.33% | 42.40% | 51.77% |
+
+To evaluate a newly trained model, change `--checkpoint` to its checkpoint path. CUCPS requires `args.json` beside the checkpoint and skips evaluation when a result file already exists; archive the result or copy both files to a new directory before rerunning. DICL saves results under the configured `output_root`. These commands have not all been rerun on a GPU.
 
 ## Contact
 

@@ -4,13 +4,16 @@ cucps:
   repo: external/CUCPS_official
 temporal_prior:
   weight: 0.05
-  cache: ../PRW_cucps_temporal_pose/cache/prw_train_p2_prior.npz
+  cache: ../PRW_cucps_temporal_pose/cache/prw_train_osl_s_cumulative_trajectory.npz
+  horizon_policy:
+    short_max_gap: 25
+    long_min_gap: 50
 motion:
   repo: external/dinov3
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
   name: dinov3_vitb16
-  checkpoint: outputs/personpath22-ground-view-e2c-20261119-01/best.pt
-  pose_checkpoint: outputs/pose-runs/20261123-0228/p2/best.pt
+  trajectory_checkpoint: outputs/checkpoints/official_predictors/osl_s_cumulative.pt
+  trajectory_task: trajectory
   size: [384, 640]
   batch_size: 4
   heatmap_radius_cells: 1
@@ -22,6 +25,10 @@ motion:
     input_size: [192, 256]
     backend: onnxruntime
     device: cuda
+  semantic:
+    model: nvidia/segformer-b2-finetuned-ade-512-512
+    revision: de01bae28967510f9ddd496c60a969357195400c
+    device: cuda
 training:
   num_pids: 482
   num_cq_size: 500
@@ -30,6 +37,6 @@ training:
   workers: 4
   seed: 0
   epochs: 25
-  output_root: ../PRW_cucps_temporal_pose/runs
+  output_root: ../PRW_cucps_temporal_pose/runs_personpath_osl_s_cumulative
 runtime:
   device: cuda

@@ -20,7 +20,7 @@ motion:
   size:
   - 384
   - 640
-  trajectory_checkpoint: outputs/personpath22-trajectory2s/cumulative_trajectory/best.pt
+  trajectory_checkpoint: outputs/checkpoints/official_predictors/osl_cumulative.pt
   trajectory_task: trajectory
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
 prw:

@@ -12,7 +12,7 @@ from pathlib import Path
 try:
     import yaml
 except ImportError as exc:
-    raise SystemExit('PyYAML is required to read configs/dicl/prw.yaml') from exc
+    raise SystemExit('PyYAML is required to read configs/dicl/prw_baseline.yaml') from exc
 
 try:
     from .config import DEFAULT_PRW_ROOT, build_cfg_overrides, validate_prw
@@ -25,7 +25,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 DICL_ROOT = ROOT / 'external' / 'DICL'
 REVISION = '6da6012ec0101ad02047ca7cba7b3eeb70d21d8c'
-CONFIG = ROOT / 'configs' / 'dicl' / 'prw.yaml'
+CONFIG = ROOT / 'configs' / 'dicl' / 'prw_baseline.yaml'
 
 
 def unique_run_dir(base):
