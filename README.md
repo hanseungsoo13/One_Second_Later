@@ -10,11 +10,11 @@ Run commands from `One_Second_Later`. Use the supplied datasets and checkpoints;
 
 ## Environment setup
 
-You need Linux, an NVIDIA GPU, a CUDA driver, Conda, and Git. Use the Python 3.11 `flypose` environment for CUCPS and OSL, and a separate `dicl` environment for DICL. The following example installs PyTorch for CUDA 12.4.
+You need Linux, an NVIDIA GPU, a CUDA driver, Conda, and Git. Use the Python 3.11 `one-second-later` environment for CUCPS and OSL, and a separate `dicl` environment for DICL. The following example installs PyTorch for CUDA 12.4.
 
 ```bash
-conda create -n flypose python=3.11 -y
-conda activate flypose
+conda create -n one-second-later python=3.11 -y
+conda activate one-second-later
 python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 python -m pip install -r requirements.txt onnxruntime
 
@@ -42,7 +42,7 @@ Prepare the supplied files below and set their paths in the YAML files used by e
 If the supplied PersonPath22 data consists of raw videos and amodal annotations, generate the ground-view data and cumulative trajectory labels with the commands below. The output directories **must not already exist**. Skip these steps if the processed data is supplied.
 
 ```bash
-conda activate flypose
+conda activate one-second-later
 python scripts/osl/build_personpath22.py \
   --video-dir /path/to/personpath22/videos \
   --annotation-dir /path/to/personpath22/amodal_annotations \
@@ -62,7 +62,7 @@ Set the dataset and DINOv3 weights paths in the configurations below. Generated 
 Set the ground-view data path in `configs/osl/personpath_pose_cache.yaml` and the trajectory data path and DINOv3 weights in `configs/osl/personpath_osl_cumulative.yaml`. Check that their pose cache paths match.
 
 ```bash
-conda activate flypose
+conda activate one-second-later
 python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split train
 python scripts/osl/cache_pose.py --config configs/osl/personpath_pose_cache.yaml --split val
 CUDA_VISIBLE_DEVICES=0 python scripts/osl/train.py \
@@ -77,7 +77,7 @@ Set `prw.root` in `configs/cucps/prw_osl_cumulative.yaml` and `prw_root` in `con
 
 ```bash
 # CUCPS + OSL cumulative
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n one-second-later \
   python -u scripts/cucps/train.py \
   --config configs/cucps/prw_osl_cumulative.yaml \
   --variant osl_cumulative_trajectory
@@ -94,7 +94,7 @@ Set `g2aps.root` in `configs/cucps/g2aps_osl_cumulative.yaml` and `g2aps_root` i
 
 ```bash
 # CUCPS + OSL cumulative
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n one-second-later \
   python -u scripts/cucps/train.py \
   --config configs/cucps/g2aps_osl_cumulative.yaml \
   --variant osl_cumulative_trajectory
@@ -109,13 +109,23 @@ CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n dicl \
 
 ## Evaluation
 
+Evaluating CUCPS + OSL and DICL + OSL with the supplied checkpoints does not require the OSL predictor or DINOv3 weights.
+
+Place the supplied `submission_checkpoints.zip` in the cloned repository root, then extract it:
+
+```bash
+python -m zipfile -e submission_checkpoints.zip outputs/submission
+```
+
+This creates `outputs/submission/checkpoints/` with the supplied checkpoints and evaluation files.
+
 Set the dataset paths in each configuration and place the supplied checkpoints under `outputs/submission/checkpoints/` as shown below. Run the G2APS annotation preparation command above before G2APS DICL evaluation. Checkpoints and datasets are supplied separately from Git.
 
 ### PRW
 
 ```bash
 # CUCPS + OSL cumulative, epoch 18
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n one-second-later \
   python -u scripts/cucps/evaluate.py \
   --config configs/cucps/prw_osl_cumulative.yaml \
   --checkpoint outputs/submission/checkpoints/official_proposed/prw_cucps_osl_epoch18/prw_cucps_osl_epoch18.pth
@@ -139,7 +149,7 @@ Evaluation does not require the prior cache.
 
 ```bash
 # CUCPS + OSL cumulative, epoch 13
-CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n flypose \
+CUDA_VISIBLE_DEVICES=0 conda run --no-capture-output -n one-second-later \
   python -u scripts/cucps/evaluate.py \
   --config configs/cucps/g2aps_osl_cumulative.yaml \
   --checkpoint outputs/submission/checkpoints/official_proposed/g2aps_cucps_osl_epoch13/g2aps_cucps_osl_epoch13.pth
