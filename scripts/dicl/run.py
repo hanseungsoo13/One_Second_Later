@@ -152,8 +152,8 @@ def run_evaluate(args):
     upstream_config = dicl_root / settings.get('upstream_config', 'configs/dicl/prw_dicl.py')
     result_pickle = output / 'results_1000.pkl'
     overrides = build_cfg_overrides(prw_root, dicl_root, output)
-    child_env, prior_overrides = prepare_temporal_integration(dicl_root, settings, prw_root)
-    overrides.extend(prior_overrides)
+    # Temporal priors affect training-time clustering, not inference.
+    child_env, _ = prepare_temporal_integration(dicl_root, {}, prw_root)
     command = environment_python(args.conda_env) + ['tools/test.py', str(upstream_config),
                                                     str(checkpoint), '--eval', 'bbox', '--out',
                                                     str(result_pickle), '--cfg-options'] + overrides

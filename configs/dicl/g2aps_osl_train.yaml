@@ -1,14 +1,14 @@
 g2aps_root: /root/dataset/PersonSearch/G2APS/G2APS/G2APS
 dicl_root: external/DICL
-annotation_dir: outputs/dicl/g2aps/annotations
-output_root: outputs/dicl/g2aps-osl-cumulative-direct-distance/runs
+annotation_dir: outputs/data/g2aps_annotations
+output_root: outputs/runs/dicl/g2aps_osl_cumulative
 epochs: 26
 min_samples: 4
 samples_per_gpu: 4
 workers_per_gpu: 4
 temporal_prior:
   enabled: true
-  cache_path: outputs/collected/G2APS_cucps_cumulative/cache/osl_cumulative_trajectory.npz
+  cache_path: outputs/cache/g2aps_osl_cumulative.npz
   method: direct_distance
   lambda_osl: 0.03
   max_frame_gap: 100000

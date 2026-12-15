@@ -20,7 +20,7 @@ motion:
   size:
   - 384
   - 640
-  trajectory_checkpoint: outputs/checkpoints/official_predictors/osl_cumulative.pt
+  trajectory_checkpoint: outputs/submission/checkpoints/official_predictors/osl_cumulative.pt
   trajectory_task: trajectory
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
 prw:
@@ -28,7 +28,7 @@ prw:
 runtime:
   device: cuda
 temporal_prior:
-  cache: ../PRW_cucps_temporal_2s/cache/cumulative_trajectory.npz
+  cache: outputs/cache/prw_osl_cumulative.npz
   horizon_policy:
     long_min_gap: 50
     short_max_gap: 25
@@ -39,6 +39,6 @@ training:
   lr_decay_step: 14
   num_cq_size: 500
   num_pids: 482
-  output_root: outputs/prw_osl_seed0_second20_20261214/gpu9
+  output_root: outputs/runs/cucps/prw_osl_cumulative
   seed: 0
   workers: 4

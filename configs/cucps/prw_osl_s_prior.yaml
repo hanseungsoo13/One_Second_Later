@@ -4,7 +4,7 @@ cucps:
   repo: external/CUCPS_official
 temporal_prior:
   weight: 0.05
-  cache: ../PRW_cucps_temporal_pose/cache/prw_train_osl_s_cumulative_trajectory.npz
+  cache: outputs/cache/prw_osl_s_cumulative.npz
   horizon_policy:
     short_max_gap: 25
     long_min_gap: 50
@@ -12,7 +12,7 @@ motion:
   repo: external/dinov3
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
   name: dinov3_vitb16
-  trajectory_checkpoint: outputs/checkpoints/official_predictors/osl_s_cumulative.pt
+  trajectory_checkpoint: outputs/submission/checkpoints/official_predictors/osl_s_cumulative.pt
   trajectory_task: trajectory
   size: [384, 640]
   batch_size: 4
@@ -37,6 +37,6 @@ training:
   workers: 4
   seed: 0
   epochs: 25
-  output_root: ../PRW_cucps_temporal_pose/runs_personpath_osl_s_cumulative
+  output_root: outputs/runs/cucps/prw_osl_s_cumulative
 runtime:
   device: cuda

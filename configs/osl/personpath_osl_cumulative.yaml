@@ -1,5 +1,5 @@
 data:
-  root: outputs/personpath22-trajectory2s/data
+  root: outputs/data/personpath22_trajectory
   size:
   - 384
   - 640
@@ -82,8 +82,8 @@ model:
     - 224
   pose:
     cache:
-      train: outputs/personpath22-osl/pose-cache/train.sqlite
-      val: outputs/personpath22-osl/pose-cache/val.sqlite
+      train: outputs/cache/personpath22_pose/train.sqlite
+      val: outputs/cache/personpath22_pose/val.sqlite
     device: cpu
   repo: external/dinov3
   variant: full_bbox_pose2
@@ -93,7 +93,7 @@ training:
   early_stopping_patience: 8
   epochs: 50
   lr: 0.0001
-  output: outputs/personpath22-trajectory2s/cumulative_trajectory
+  output: outputs/runs/osl/personpath_osl_cumulative
   seed: 42
   sigma: 2.5
   warmup_epochs: 3

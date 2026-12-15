@@ -2,6 +2,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts.dicl.config import build_cfg_overrides, validate_prw
 
@@ -72,6 +74,28 @@ class DICLPRWTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, 'absent_frame.jpg'):
                 validate_prw(root, dicl_root)
+
+    def test_evaluation_does_not_require_training_prior_cache(self):
+        from scripts.dicl import run
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            checkpoint = root / 'model.pth'
+            checkpoint.touch()
+            settings = {'prw_root': str(root), 'output_root': str(root / 'out'),
+                        'temporal_prior': {'enabled': True, 'cache_path': str(root / 'missing.npz')}}
+            args = SimpleNamespace(config=root / 'config.yaml', prw_root=None,
+                                   dicl_root=str(root / 'dicl'), checkpoint=checkpoint,
+                                   output_dir=str(root / 'evaluation'), conda_env='dicl', max_probes=None)
+            with patch.object(run, 'read_config', return_value=settings), \
+                 patch.object(run, 'validate_prw'), \
+                 patch.object(run, 'environment_python', return_value=['python']), \
+                 patch.object(run.subprocess, 'run') as child, \
+                 patch.object(run, 'run_official_evaluator', return_value={'mAP': 0.35}):
+                run.run_evaluate(args)
+            command = child.call_args.args[0]
+            self.assertFalse(any(arg.startswith('TEMPORAL_PRIOR.') for arg in command))
+            self.assertEqual(settings['temporal_prior']['cache_path'], str(root / 'missing.npz'))
 
     def test_cfg_overrides_use_absolute_local_paths(self):
         with tempfile.TemporaryDirectory() as temp:

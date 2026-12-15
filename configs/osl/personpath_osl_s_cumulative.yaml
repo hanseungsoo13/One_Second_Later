@@ -1,5 +1,5 @@
 data:
-  root: outputs/personpath22-trajectory2s/data
+  root: outputs/data/personpath22_trajectory
   size:
   - 384
   - 640
@@ -82,8 +82,8 @@ model:
     - 224
   pose:
     cache:
-      train: outputs/personpath22-osl/pose-cache/train.sqlite
-      val: outputs/personpath22-osl/pose-cache/val.sqlite
+      train: outputs/cache/personpath22_pose/train.sqlite
+      val: outputs/cache/personpath22_pose/val.sqlite
     device: cpu
   repo: external/dinov3
   variant: full_bbox_pose_seg
@@ -91,14 +91,14 @@ model:
   semantic:
     model: nvidia/segformer-b2-finetuned-ade-512-512
     revision: de01bae28967510f9ddd496c60a969357195400c
-    cache: outputs/personpath22-osl-s/semantic-cache/ade20k.sqlite
+    cache: outputs/cache/personpath22_semantic/ade20k.sqlite
     device: cuda
 training:
   batch_size: 4
   early_stopping_patience: 8
   epochs: 50
   lr: 0.0001
-  output: outputs/personpath22-trajectory2s/cumulative_trajectory_osl_s
+  output: outputs/runs/osl/personpath_osl_s_cumulative
   seed: 42
   sigma: 2.5
   warmup_epochs: 3

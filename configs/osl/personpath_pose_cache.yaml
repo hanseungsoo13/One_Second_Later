@@ -1,5 +1,5 @@
 data:
-  root: ../PersonPath22_ground_view
+  root: outputs/data/personpath22_ground_view
   train: &id001
   - uid_vid_00001
   - uid_vid_00002
@@ -82,8 +82,8 @@ model:
     scale: 2.0
   pose:
     cache:
-      train: outputs/personpath22-osl/pose-cache/train.sqlite
-      val: outputs/personpath22-osl/pose-cache/val.sqlite
+      train: outputs/cache/personpath22_pose/train.sqlite
+      val: outputs/cache/personpath22_pose/val.sqlite
     device: cpu
   repo: external/dinov3
   weights: /root/.cache/torch/hub/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth
@@ -98,7 +98,7 @@ training:
   weight_decay: 0.01
   warmup_epochs: 3
   sigma: 2.5
-  output: outputs/personpath22-osl/run-01
+  output: outputs/runs/osl/personpath_pose
 wandb:
   enabled: false
   mode: offline
